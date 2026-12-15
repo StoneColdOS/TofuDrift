@@ -1,0 +1,19 @@
+# tofudrift
+
+Working title. A creepy-cozy, pre-dawn delivery game: drift an 80s hatch down a foggy mountain pass, throw packages, refuel, upgrade. PS1 / early Gran Turismo look.
+
+## Car (assets/car)
+
+- `hatch.blend` – Blender scene: car + GT-style showroom
+- `hatch.glb` – car only, ready to import into Godot
+- `textures/` – low-res painted textures (nearest filtering)
+- `renders/` – showroom shots
+
+Rebuild everything:
+
+```
+pip install bpy pillow
+python3 tools/car_textures.py
+python3 tools/build_car.py            # front + rear renders
+SAMPLES=16 python3 tools/build_car.py -- side top   # quick inspection angles
+```
