@@ -363,6 +363,10 @@ func _radio(dt: float) -> void:
 		_say_once("tires", "okabe", "Easy on the tires! Those aren't free.")
 	if car.position.distance_to(pts[150]) < 45.0:
 		_say_once("arcade", "dee", "Arcade order's going cold. Move it!")
+	if car.position.distance_to(pts[250]) < 45.0:
+		_say_once("ridge", "general", "Courier. Stay off the ridge road tonight.")
+	if car.position.distance_to(pts[300]) < 45.0:
+		_say_once("ridge2", "captain", "You didn't hear that from us.")
 
 
 func _say_once(key: String, who: String, line: String) -> void:

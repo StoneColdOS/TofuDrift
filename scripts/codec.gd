@@ -5,6 +5,8 @@ extends Control
 const PORTRAITS := {
 	"okabe": ["res://assets/ui/okabe_a.png", "res://assets/ui/okabe_b.png", "MRS. OKABE"],
 	"dee": ["res://assets/ui/dee_a.png", "res://assets/ui/dee_b.png", "DEE"],
+	"general": ["res://assets/ui/general_a.png", "res://assets/ui/general_b.png", "THE GENERAL"],
+	"captain": ["res://assets/ui/captain_a.png", "res://assets/ui/captain_b.png", "CAPTAIN"],
 }
 
 var _queue: Array = []
@@ -29,6 +31,8 @@ func _ready() -> void:
 	_face.position = Vector2(5, 5)
 	_face.size = Vector2(48, 48)
 	_face.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE   # portraits can be 48 or 64 px
+	_face.stretch_mode = TextureRect.STRETCH_SCALE
 	panel.add_child(_face)
 	_name = Label.new()
 	_name.position = Vector2(58, 3)
