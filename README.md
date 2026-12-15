@@ -46,6 +46,7 @@ Open `project.godot` in **Godot 4.5+** and press F5. You start on a foggy 4 AM l
 
 - `scripts/car.gd`: arcade handling, Inertial Drift style. Tune `steer_rate`, `drift_rate`, `grip`, `drift_grip` in the inspector or the file.
 - `scripts/night_road.gd`: builds the road loop, streetlights, neon shops, trees, sky. All numbers at the top.
+- Glow: bloom in `_environment()`, halo sprites + light beams via `Psx.halo()` / `Psx.cone()`, one flickering neon sign (`_flicker`).
 - `shaders/psx.gdshader` (vertex snap, nearest textures), `shaders/psx_post.gdshader` (colour banding + dither), `shaders/skyline.gdshader` (ridge + stars).
 - Resolution: renders at 640×360 by default and scales up with hard pixels. Cycle 480×270 / 640×360 / 960×540 / 1280×720 in-game with R3 or F2, or launch with `-- --res=0..3`.
 - Demo autopilot for captures: `godot --path . -- --autopilot`

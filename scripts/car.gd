@@ -48,12 +48,16 @@ func _ready() -> void:
 	for side in [-1.0, 1.0]:
 		var head := SpotLight3D.new()
 		head.position = Vector3(side * 0.55, 0.62, -1.95)
-		head.rotation.x = -0.07
-		head.spot_range = 42.0
-		head.spot_angle = 30.0
-		head.light_energy = 5.0
+		head.rotation.x = -0.16
+		head.spot_range = 40.0
+		head.spot_angle = 34.0
+		head.light_energy = 9.0
 		head.light_color = Color(1.0, 0.93, 0.78)
 		_visual.add_child(head)
+	for side in [-1.0, 1.0]:
+		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.9, 1.0)
+		th.position = Vector3(side * 0.6, 0.66, 2.0)
+		_visual.add_child(th)
 	var tail := OmniLight3D.new()
 	tail.position = Vector3(0, 0.6, 2.1)
 	tail.omni_range = 3.5

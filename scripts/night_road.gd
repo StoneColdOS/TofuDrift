@@ -19,6 +19,9 @@ var _hud_time: Label
 var _hud_speed: Label
 var _hud_hint: Label
 var _hud_layer: CanvasLayer
+var _flicker_mat: ShaderMaterial
+var _flicker_halo: MeshInstance3D
+var _flicker_t := 0.0
 var _hint_timer := 9.0
 
 
@@ -63,6 +66,7 @@ func _process(dt: float) -> void:
 	if Input.is_action_just_pressed("toggle_scene"):
 		get_tree().change_scene_to_file("res://scenes/showroom.tscn")
 		return
+	_flicker(dt)
 	_clock_minutes += dt * 0.5   # one in-game minute every two seconds
 	var hm := int(_clock_minutes)
 	_hud_time.text = "%02d:%02d AM" % [hm / 60, hm % 60]
@@ -86,9 +90,13 @@ func _environment() -> void:
 	env.fog_light_color = Color(0.07, 0.08, 0.16)
 	env.fog_density = 0.018
 	env.glow_enabled = true
-	env.glow_intensity = 0.9
-	env.glow_bloom = 0.04
-	env.glow_hdr_threshold = 0.9
+	env.glow_intensity = 1.1
+	env.glow_strength = 1.15
+	env.glow_bloom = 0.06
+	env.glow_hdr_threshold = 0.8
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	for lvl in 7:
+		env.set_glow_level(lvl, 1.0 if lvl >= 1 and lvl <= 5 else 0.0)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -207,7 +215,7 @@ func _guardrail() -> void:
 
 func _lamps() -> void:
 	var pole_m := Psx.mat(Color(0.22, 0.24, 0.3), null, Vector2.ONE, 0.5)
-	var head_m := Psx.glow(Color(1.0, 0.8, 0.5), 4.0)
+	var head_m := Psx.glow(Color(1.0, 0.8, 0.5), 7.0)
 	for i in range(0, SAMPLES, LAMP_EVERY):
 		var g := Node3D.new()
 		var side := -_right(i)
@@ -237,6 +245,12 @@ func _lamps() -> void:
 		head.material_override = head_m
 		head.position = Vector3(0, 6.42, -2.0)
 		g.add_child(head)
+		var h := Psx.halo(Color(1.0, 0.72, 0.4), 4.0, 1.1)
+		h.position = Vector3(0, 6.25, -2.0)
+		g.add_child(h)
+		var beam := Psx.cone(Color(1.0, 0.72, 0.42), 6.2, 2.6)
+		beam.position = Vector3(0, 3.2, -2.0)
+		g.add_child(beam)
 		var light := OmniLight3D.new()
 		light.position = Vector3(0, 5.8, -2.0)
 		light.omni_range = 18.0
@@ -259,12 +273,22 @@ func _shops() -> void:
 		g.rotation.y = atan2(side.x, side.z)   # local -Z faces the road
 		g.add_child(_box(Vector3(9, 4.6, 6), Vector3(0, 2.3, 0), Psx.mat(Color.WHITE, wall, Vector2(3, 2))))
 		g.add_child(_box(Vector3(9.4, 0.3, 6.4), Vector3(0, 4.7, 0), Psx.mat(Color(0.1, 0.11, 0.15))))
-		g.add_child(_box(Vector3(4.4, 1.1, 0.12), Vector3(0, 3.6, -3.06), Psx.glow(col, 5.0)))
+		var sign_m := Psx.glow(col, 9.0)
+		g.add_child(_box(Vector3(4.4, 1.1, 0.12), Vector3(0, 3.6, -3.06), sign_m))
 		g.add_child(_box(Vector3(4.0, 0.75, 0.14), Vector3(0, 3.6, -3.08), Psx.mat(Color(0.06, 0.03, 0.07))))
 		for x in [-1.3, -0.45, 0.4, 1.25]:
-			g.add_child(_box(Vector3(0.5, 0.42, 0.16), Vector3(x, 3.6, -3.1), Psx.glow(col, 5.0)))
+			g.add_child(_box(Vector3(0.5, 0.42, 0.16), Vector3(x, 3.6, -3.1), sign_m))
+		var sh := Psx.halo(col, 8.5, 0.9)
+		sh.position = Vector3(0, 3.6, -3.5)
+		g.add_child(sh)
+		if k == 1:
+			_flicker_mat = sign_m
+			_flicker_halo = sh
 		g.add_child(_box(Vector3(3.0, 1.8, 0.08), Vector3(-2.2, 1.3, -3.04), Psx.glow(Color(0.35, 0.25, 0.1), 0.6)))
-		g.add_child(_box(Vector3(0.8, 1.7, 0.7), Vector3(3.2, 0.85, -3.45), Psx.glow(Color(0.85, 0.92, 1.0), 2.0)))
+		g.add_child(_box(Vector3(0.8, 1.7, 0.7), Vector3(3.2, 0.85, -3.45), Psx.glow(Color(0.85, 0.92, 1.0), 1.4)))
+		var vh := Psx.halo(Color(0.75, 0.85, 1.0), 1.8, 0.45)
+		vh.position = Vector3(3.2, 0.95, -3.95)
+		g.add_child(vh)
 		var light := OmniLight3D.new()
 		light.position = Vector3(0, 3.0, -5.5)
 		light.omni_range = 16.0
@@ -273,6 +297,17 @@ func _shops() -> void:
 		light.light_color = col
 		g.add_child(light)
 		add_child(g)
+
+
+## One neon sign stutters like a dying tube. Creepy-cozy.
+func _flicker(dt: float) -> void:
+	_flicker_t -= dt
+	if _flicker_t > 0.0:
+		return
+	var on := rng.randf() > 0.25
+	_flicker_t = rng.randf_range(0.03, 0.12) if not on else rng.randf_range(0.2, 2.5)
+	_flicker_mat.set_shader_parameter("emission_energy", 9.0 if on else 0.6)
+	_flicker_halo.visible = on
 
 
 func _box(size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:

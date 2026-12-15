@@ -4,6 +4,9 @@ extends RefCounted
 
 const SURFACE := preload("res://shaders/psx.gdshader")
 const POST := preload("res://shaders/psx_post.gdshader")
+const CONE := preload("res://shaders/light_cone.gdshader")
+
+static var _halo_tex: GradientTexture2D
 
 
 static func mat(color: Color, tex: Texture2D = null, uv_scale := Vector2.ONE, rough := 0.8) -> ShaderMaterial:
@@ -47,9 +50,9 @@ static func from_base(b: BaseMaterial3D) -> ShaderMaterial:
 	var n := b.resource_name.to_lower()
 	var lamp := 0.0
 	if "headlight" in n:
-		lamp = 2.2
+		lamp = 3.5
 	elif "brake" in n or "tail" in n:
-		lamp = 1.4
+		lamp = 2.5
 	elif "amber" in n or "signal" in n:
 		lamp = 0.8
 	if lamp > 0.0:
@@ -93,3 +96,53 @@ static func checker_tex(a: Color, b: Color, seed_value: int) -> ImageTexture:
 			var d := rng.randf_range(-0.04, 0.04)
 			img.set_pixel(x, y, Color(c.r + d, c.g + d, c.b + d))
 	return ImageTexture.create_from_image(img)
+
+
+## Soft additive glow sprite that always faces the camera.
+static func halo(color: Color, size: float, strength := 1.0) -> MeshInstance3D:
+	if _halo_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.25, Color(1, 1, 1, 0.45))
+		_halo_tex = GradientTexture2D.new()
+		_halo_tex.gradient = g
+		_halo_tex.fill = GradientTexture2D.FILL_RADIAL
+		_halo_tex.fill_from = Vector2(0.5, 0.5)
+		_halo_tex.fill_to = Vector2(1.0, 0.5)
+		_halo_tex.width = 64
+		_halo_tex.height = 64
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.no_depth_test = false
+	m.albedo_texture = _halo_tex
+	m.albedo_color = Color(color.r * strength, color.g * strength, color.b * strength, 1.0)
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Faint light beam (cone) for streetlights.
+static func cone(color: Color, height: float, radius: float) -> MeshInstance3D:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.25
+	c.bottom_radius = radius
+	c.height = height
+	c.radial_segments = 12
+	c.cap_top = false
+	c.cap_bottom = false
+	var m := ShaderMaterial.new()
+	m.shader = CONE
+	m.set_shader_parameter("color", color)
+	var mi := MeshInstance3D.new()
+	mi.mesh = c
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
