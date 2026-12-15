@@ -25,6 +25,7 @@ var drift_amount := 0.0
 
 var ai := false                        # demo autopilot drives instead of the player
 var ai_throttle := 0.0
+var ai_brake := 0.0
 var ai_steer := 0.0
 var ai_drift := 0.0
 
@@ -85,7 +86,7 @@ func _physics_process(dt: float) -> void:
 	var drift := Input.get_axis("drift_right", "drift_left")
 	if ai:
 		throttle = ai_throttle
-		brake = 0.0
+		brake = ai_brake
 		steer = ai_steer
 		drift = ai_drift
 

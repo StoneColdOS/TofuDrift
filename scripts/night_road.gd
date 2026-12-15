@@ -44,21 +44,44 @@ func _ready() -> void:
 func _physics_process(_dt: float) -> void:
 	if not "--autopilot" in OS.get_cmdline_user_args():
 		return
-	# Find the closest road point, aim a little ahead, flick the drift stick in bends.
+	_autopilot()
+
+
+## Demo driver used for captures (`-- --autopilot`). It uses the same inputs a player would:
+## gas/brake, left stick, right stick. Holds a drift angle into every real bend.
+func _autopilot() -> void:
 	var best := 0
 	var bd := INF
-	for i in range(0, SAMPLES, 2):
+	for i in SAMPLES:
 		var d := car.position.distance_squared_to(pts[i])
 		if d < bd:
 			bd = d
 			best = i
-	var ahead := pts[(best + 9) % SAMPLES]
-	var to := ahead - car.position
-	var want := atan2(-to.x, -to.z)
-	var err := wrapf(want - car.heading, -PI, PI)
-	car.ai_steer = clampf(err * 2.5, -1.0, 1.0)
-	car.ai_drift = clampf(err * 3.0, -1.0, 1.0) if absf(err) > 0.12 else 0.0
-	car.ai_throttle = 0.85 if absf(err) < 0.5 else 0.4
+	var heading_at := func(i: int) -> float:
+		var t := tangents[i % SAMPLES]
+		return atan2(-t.x, -t.z)
+	var path_h: float = heading_at.call(best + 3)
+	var bend := wrapf(heading_at.call(best + 18) - heading_at.call(best + 2), -PI, PI)
+	var cross := (car.position - pts[best]).dot(_right(best))       # + = right of centre
+	if absf(cross) > 9.0:   # demo only: put it back on the road if it ever leaves
+		car.place(Transform3D(Basis.looking_at(tangents[best], Vector3.UP), pts[best]))
+		return
+	var travel := atan2(-car.vel.x, -car.vel.y) if car.vel.length() > 3.0 else car.heading
+	var want_travel := path_h + atan(0.25 * cross)
+	var drift_angle := clampf(bend * 0.8, -0.45, 0.45) if absf(bend) > 0.22 else 0.0
+	var want_heading := want_travel + drift_angle + 1.5 * wrapf(want_travel - travel, -PI, PI)
+	var yaw_cmd := 3.2 * wrapf(want_heading - car.heading, -PI, PI) - 0.25 * car.yaw_rate
+	var sf := maxf(clampf(absf(car.speed) / 10.0, 0.0, 1.0), 0.25)
+	var total := yaw_cmd / sf
+	var steer := clampf(total / car.steer_rate, -1.0, 1.0)
+	var drift := clampf((total - steer * car.steer_rate) / car.drift_rate, -1.0, 1.0)
+	if drift_angle != 0.0:
+		drift = clampf(drift + signf(drift_angle) * 0.45, -1.0, 1.0)   # keep the tail loose
+	var target_speed := lerpf(28.0, 14.0, clampf(absf(bend) / 0.8, 0.0, 1.0))
+	car.ai_steer = steer
+	car.ai_drift = drift
+	car.ai_throttle = 1.0 if car.speed < target_speed else 0.0
+	car.ai_brake = clampf((car.speed - target_speed - 3.0) / 6.0, 0.0, 1.0)
 	car.ai = true
 
 
