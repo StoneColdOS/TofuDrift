@@ -5,6 +5,8 @@ class_name Car
 extends Node3D
 
 const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
+const GHOST := preload("res://assets/car/midnight_hatchback.glb")   # light faceted copy for afterimages
+const GHOSTS := 6
 const WHEEL_RADIUS := 0.31
 
 @export var accel := 11.0
@@ -36,6 +38,11 @@ var _spawn := Transform3D.IDENTITY
 var _visual: Node3D
 var _wheels: Array[Node3D] = []
 var _front: Array[Node3D] = []
+var _ghosts: Array[Node3D] = []
+var _ghost_mats: Array[StandardMaterial3D] = []
+var _ghost_life: Array[float] = []
+var _ghost_next := 0
+var _ghost_timer := 0.0
 
 
 func _ready() -> void:
@@ -62,6 +69,23 @@ func _ready() -> void:
 		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.9, 1.0)
 		th.position = Vector3(side * 0.6, 0.66, 2.0)
 		_visual.add_child(th)
+	for k in GHOSTS:   # afterimages: additive ghost copies left behind while drifting
+		var g := GHOST.instantiate() as Node3D
+		g.top_level = true
+		g.visible = false
+		var gm := StandardMaterial3D.new()
+		gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		gm.no_depth_test = false
+		gm.albedo_color = Color(0.35, 0.5, 1.0, 0.0)
+		for mi in g.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_override = gm
+			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(g)
+		_ghosts.append(g)
+		_ghost_mats.append(gm)
+		_ghost_life.append(0.0)
 	var tail := OmniLight3D.new()
 	tail.position = Vector3(0, 0.6, 2.1)
 	tail.omni_range = 3.5
@@ -131,6 +155,7 @@ func _physics_process(dt: float) -> void:
 		heat = 0.35
 		heat_maxed.emit()
 	_animate(dt, steer, f, l)
+	_afterimages(dt)
 
 
 func _animate(dt: float, steer: float, f: float, l: float) -> void:
@@ -141,3 +166,18 @@ func _animate(dt: float, steer: float, f: float, l: float) -> void:
 		w.rotation.x += f * dt / WHEEL_RADIUS
 	for w in _front:
 		w.rotation.y = lerpf(w.rotation.y, steer * 0.42, k)
+
+
+func _afterimages(dt: float) -> void:
+	_ghost_timer -= dt
+	if (drift_amount > 0.35 or absf(slip) > 3.0) and absf(speed) > 12.0 and _ghost_timer <= 0.0:
+		_ghost_timer = 0.07
+		var g := _ghosts[_ghost_next]
+		g.global_transform = _visual.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+		_ghost_life[_ghost_next] = 1.0
+		_ghost_next = (_ghost_next + 1) % GHOSTS
+	for k in GHOSTS:
+		_ghost_life[k] = maxf(_ghost_life[k] - dt * 3.2, 0.0)
+		# skip the newest ghost (it sits on the car) so the trail starts behind you
+		_ghosts[k].visible = _ghost_life[k] > 0.0 and _ghost_life[k] < 0.8
+		_ghost_mats[k].albedo_color.a = _ghost_life[k] * 0.14

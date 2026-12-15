@@ -28,6 +28,7 @@ var _heat_cells: Array[ColorRect] = []
 var _flash_t := 0.0
 var _story_t := 0.0
 var _said := {}
+var _cam: ChaseCam
 var _hint_timer := 9.0
 
 
@@ -44,6 +45,7 @@ func _ready() -> void:
 	_chevrons()
 	_skyline()
 	_spawn_car()
+	_giants()
 	_hud()
 	_post = Psx.add_post(self)
 	car.heat_maxed.connect(_on_heat_maxed)
@@ -467,6 +469,20 @@ func _trees() -> void:
 	add_child(mmi)
 
 
+func _giants() -> void:
+	# On the ridge beyond the far side of the loop, behind the trees, in the fog.
+	var g := Giants.new()
+	add_child(g)
+	var a := deg_to_rad(75.0)   # dead ahead of the starting straight
+	var center := Vector3(cos(a), 0.0, sin(a)) * 385.0
+	g.setup(center, -center.normalized())
+	g.impact.connect(func(pos: Vector3):
+		var d := car.position.distance_to(pos)
+		_cam.shake(clampf(1.2 - d / 450.0, 0.15, 0.6) * 0.35)
+		if d < 420.0:
+			_say_once("giants", "okabe", "...Eyes on the road, kid. Don't look up there."))
+
+
 func _skyline() -> void:
 	var ring := CylinderMesh.new()
 	ring.top_radius = 420.0
@@ -494,6 +510,7 @@ func _spawn_car() -> void:
 	cam.target = car
 	add_child(cam)
 	cam.make_current()
+	_cam = cam
 
 
 func _hud() -> void:

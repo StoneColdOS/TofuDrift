@@ -47,6 +47,7 @@ Open `project.godot` in **Godot 4.5+** and press F5. You start on a foggy 4 AM l
 - `scripts/car.gd`: arcade handling, Inertial Drift style. Tune `steer_rate`, `drift_rate`, `grip`, `drift_grip` in the inspector or the file.
 - `scripts/night_road.gd`: builds the road loop, streetlights, neon shops, trees, sky. All numbers at the top.
 - Heat: sliding fast fills the HEAT bar (`car.gd`), which shifts the colour grade (`psx_post.gdshader`). At max it fires the wireframe flash (`grid_flash` global in `psx.gdshader`). Radio calls: `scripts/codec.gd`, lines in `_radio()`; portraits from `tools/portraits.py` or, from concept art, `tools/portrait_from_image.py` (crop → 64px, limited palette, scanlines, talking frame). Chevron boards: `_chevrons()`.
+- Giants: `scripts/giants.gd` (placeholder mech + kaiju, punch cycle, impact flash, jets), silhouettes via `shaders/silhouette.gdshader`; impacts shake the camera (`ChaseCam.shake`). Drift afterimages: `_afterimages()` in `car.gd`.
 - Glow: bloom in `_environment()`, halo sprites + light beams via `Psx.halo()` / `Psx.cone()`, one flickering neon sign (`_flicker`).
 - `shaders/psx.gdshader` (vertex snap, nearest textures), `shaders/psx_post.gdshader` (colour banding + dither), `shaders/skyline.gdshader` (ridge + stars).
 - Resolution: renders at 640×360 by default and scales up with hard pixels. Cycle 480×270 / 640×360 / 960×540 / 1280×720 in-game with R3 or F2, or launch with `-- --res=0..3`.

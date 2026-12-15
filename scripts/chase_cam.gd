@@ -7,6 +7,11 @@ extends Camera3D
 
 var target: Car
 var _started := false
+var _shake := 0.0
+
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
 
 
 func _physics_process(dt: float) -> void:
@@ -24,5 +29,8 @@ func _physics_process(dt: float) -> void:
 		_started = true
 	global_position = global_position.lerp(desired, 1.0 - exp(-10.0 * dt))
 	look_at(target.global_position + Vector3.UP * 0.6 + dir * 3.0, Vector3.UP)
+	if _shake > 0.001:
+		global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake
+		_shake = move_toward(_shake, 0.0, dt * 0.9)
 	var speed01 := clampf(absf(target.speed) / target.max_speed, 0.0, 1.0)
 	fov = lerpf(fov, 66.0 + speed01 * 14.0, 1.0 - exp(-3.0 * dt))
