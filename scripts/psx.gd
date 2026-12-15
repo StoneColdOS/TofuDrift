@@ -29,7 +29,7 @@ static func glow(color: Color, energy := 3.0) -> ShaderMaterial:
 
 
 ## Swap every standard material under `root` (e.g. an imported .glb) for the PS1 shader.
-static func convert_tree(root: Node) -> void:
+static func convert_tree(root: Node, object_grid := false, grid_color := Color(0.25, 0.55, 1.0)) -> void:
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null:
@@ -37,7 +37,12 @@ static func convert_tree(root: Node) -> void:
 		for i in mi.mesh.get_surface_count():
 			var src := mi.get_active_material(i)
 			if src is BaseMaterial3D:
-				mi.set_surface_override_material(i, from_base(src))
+				var m := from_base(src)
+				if object_grid:
+					m.set_shader_parameter("grid_object_space", true)
+					m.set_shader_parameter("grid_size", 0.35)
+					m.set_shader_parameter("grid_color", grid_color)
+				mi.set_surface_override_material(i, m)
 
 
 static func from_base(b: BaseMaterial3D) -> ShaderMaterial:
@@ -61,7 +66,7 @@ static func from_base(b: BaseMaterial3D) -> ShaderMaterial:
 	return m
 
 
-static func add_post(parent: Node) -> void:
+static func add_post(parent: Node) -> ShaderMaterial:
 	var layer := CanvasLayer.new()
 	layer.layer = 50
 	var rect := ColorRect.new()
@@ -72,6 +77,7 @@ static func add_post(parent: Node) -> void:
 	rect.material = m
 	layer.add_child(rect)
 	parent.add_child(layer)
+	return m
 
 
 ## Noisy single-colour texture (asphalt, grass, walls).

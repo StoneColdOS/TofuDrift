@@ -7,6 +7,7 @@ uniform vec4 sky_low : source_color = vec4(0.09, 0.1, 0.2, 1.0);
 uniform vec4 ridge_near : source_color = vec4(0.035, 0.045, 0.09, 1.0);
 uniform vec4 ridge_far : source_color = vec4(0.06, 0.07, 0.14, 1.0);
 
+global uniform float grid_flash;
 varying vec3 wpos;
 
 void vertex() {
@@ -29,5 +30,9 @@ void fragment() {
 	}
 	if (y < far_r) col = ridge_far.rgb;
 	if (y < near_r) col = ridge_near.rgb;
+	if (grid_flash > 0.001) {
+		float edge = step(abs(y - near_r), 0.8) + step(abs(y - far_r), 0.8) * 0.6;
+		col = mix(col, vec3(0.25, 0.55, 1.0) * edge, grid_flash);
+	}
 	ALBEDO = col;
 }

@@ -14,9 +14,17 @@ uniform bool emission_from_tex = false;
 // Vertex snap grid in "virtual pixels" across the screen width. Lower = wobblier.
 uniform float snap_res = 240.0;
 uniform bool snap = true;
+// Wireframe flash (max Heat / mountain glitches). Driven globally by the game.
+global uniform float grid_flash;
+uniform vec4 grid_color : source_color = vec4(0.25, 0.55, 1.0, 1.0);
+uniform float grid_size = 1.6;
+uniform bool grid_object_space = false;   // true for things that move (the car)
+
+varying vec3 grid_pos;
 
 void vertex() {
 	UV *= uv_scale;
+	grid_pos = grid_object_space ? VERTEX : (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec4 clip = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
 	if (snap) {
 		vec2 res = vec2(snap_res, snap_res * 0.5625);
@@ -40,4 +48,14 @@ void fragment() {
 		e = c.rgb;
 	}
 	EMISSION = e * emission_energy;
+	if (grid_flash > 0.001) {
+		vec3 p = grid_pos / grid_size;
+		vec3 fw = fwidth(p);
+		vec3 d = abs(fract(p - 0.5) - 0.5) / max(fw, vec3(1e-4));
+		d = mix(vec3(1e3), d, step(vec3(1e-3), fw));   // ignore axes a flat surface doesn't vary along
+		float line = 1.0 - clamp(min(min(d.x, d.y), d.z), 0.0, 1.0);
+		line *= clamp(1.0 - (max(max(fw.x, fw.y), fw.z) - 0.12) * 4.0, 0.0, 1.0);   // fade where cells get too small
+		ALBEDO = mix(ALBEDO, vec3(0.0), grid_flash);
+		EMISSION = mix(EMISSION, grid_color.rgb * line * 4.0, grid_flash);
+	}
 }

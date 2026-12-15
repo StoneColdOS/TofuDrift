@@ -22,6 +22,9 @@ var yaw_rate := 0.0
 var speed := 0.0                       # forward speed, m/s
 var slip := 0.0                        # sideways speed, m/s
 var drift_amount := 0.0
+var heat := 0.0                        # 0..1, builds while sliding fast, fades when you grip up
+
+signal heat_maxed
 
 var ai := false                        # demo autopilot drives instead of the player
 var ai_throttle := 0.0
@@ -41,7 +44,7 @@ func _ready() -> void:
 	var model := MODEL.instantiate() as Node3D
 	model.rotation.y = PI  # model faces +Z; game forward is -Z
 	_visual.add_child(model)
-	Psx.convert_tree(model)
+	Psx.convert_tree(model, true, Color(0.3, 1.0, 0.45))
 	for n in model.find_children("Wheel pivot*", "", true, false):
 		_wheels.append(n)
 		if n.position.z > 0.0:
@@ -119,6 +122,14 @@ func _physics_process(dt: float) -> void:
 	rotation.y = heading
 	speed = f
 	slip = l
+	if absf(f) > 10.0 and (absf(l) > 1.2 or drift_amount > 0.4):
+		heat += dt * 0.3 * clampf(absf(l) / 4.0 + drift_amount, 0.5, 1.8)
+	else:
+		heat -= dt * 0.04
+	heat = clampf(heat, 0.0, 1.0)
+	if heat >= 1.0:
+		heat = 0.35
+		heat_maxed.emit()
 	_animate(dt, steer, f, l)
 
 

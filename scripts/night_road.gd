@@ -22,6 +22,12 @@ var _hud_layer: CanvasLayer
 var _flicker_mat: ShaderMaterial
 var _flicker_halo: MeshInstance3D
 var _flicker_t := 0.0
+var _post: ShaderMaterial
+var _codec: Codec
+var _heat_cells: Array[ColorRect] = []
+var _flash_t := 0.0
+var _story_t := 0.0
+var _said := {}
 var _hint_timer := 9.0
 
 
@@ -35,10 +41,12 @@ func _ready() -> void:
 	_lamps()
 	_shops()
 	_trees()
+	_chevrons()
 	_skyline()
 	_spawn_car()
 	_hud()
-	Psx.add_post(self)
+	_post = Psx.add_post(self)
+	car.heat_maxed.connect(_on_heat_maxed)
 
 
 func _physics_process(_dt: float) -> void:
@@ -90,6 +98,8 @@ func _process(dt: float) -> void:
 		get_tree().change_scene_to_file("res://scenes/showroom.tscn")
 		return
 	_flicker(dt)
+	_update_heat(dt)
+	_radio(dt)
 	_clock_minutes += dt * 0.5   # one in-game minute every two seconds
 	var hm := int(_clock_minutes)
 	_hud_time.text = "%02d:%02d AM" % [hm / 60, hm % 60]
@@ -152,7 +162,9 @@ func _ground() -> void:
 	var tex := Psx.noise_tex(32, Color(0.07, 0.1, 0.08), 0.03, 1)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = Psx.mat(Color.WHITE, tex, Vector2(140, 140), 1.0)
+	var gm := Psx.mat(Color.WHITE, tex, Vector2(140, 140), 1.0)
+	gm.set_shader_parameter("grid_size", 8.0)
+	mi.material_override = gm
 	add_child(mi)
 
 
@@ -174,6 +186,7 @@ func _road_texture() -> ImageTexture:
 
 func _road() -> void:
 	var m := Psx.mat(Color.WHITE, _road_texture(), Vector2.ONE, 0.55)
+	m.set_shader_parameter("grid_size", 3.0)
 	var dist := 0.0
 	for s in range(0, SAMPLES, SEGMENT):
 		var st := SurfaceTool.new()
@@ -322,6 +335,80 @@ func _shops() -> void:
 		add_child(g)
 
 
+# ---------------------------------------------------------------- heat, flash, radio
+
+func _on_heat_maxed() -> void:
+	_flash_t = 0.75
+	_say_once("flash", "okabe", "...did the mountain just blink?")
+
+
+func _update_heat(dt: float) -> void:
+	_post.set_shader_parameter("heat", car.heat)
+	var lit := int(round(car.heat * _heat_cells.size()))
+	for k in _heat_cells.size():
+		var on := k < lit
+		_heat_cells[k].color = Color(1.0, 0.35 + 0.06 * k, 0.15) if on else Color(0.15, 0.12, 0.12, 0.7)
+	var flash := 0.0
+	if _flash_t > 0.0:
+		_flash_t -= dt
+		flash = clampf(minf(_flash_t, 0.75 - _flash_t) * 14.0, 0.0, 1.0)
+	RenderingServer.global_shader_parameter_set("grid_flash", flash)
+
+
+func _radio(dt: float) -> void:
+	_story_t += dt
+	if _story_t > 2.5:
+		_say_once("intro", "okabe", "Pass is slick tonight. Don't be a hero.")
+	if car.heat > 0.5:
+		_say_once("tires", "okabe", "Easy on the tires! Those aren't free.")
+	if car.position.distance_to(pts[150]) < 45.0:
+		_say_once("arcade", "dee", "Arcade order's going cold. Move it!")
+
+
+func _say_once(key: String, who: String, line: String) -> void:
+	if _said.has(key):
+		return
+	_said[key] = true
+	_codec.say(who, line)
+
+
+## Red/white chevron boards on the outside of every real bend.
+func _chevrons() -> void:
+	var img := Image.create(32, 8, false, Image.FORMAT_RGB8)
+	for y in 8:
+		for x in 32:
+			var c := Color(0.75, 0.08, 0.1)
+			var u := (x + absi(y - 4)) % 8
+			if u < 3:
+				c = Color(0.95, 0.95, 0.92)
+			img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	var mats := []
+	for dir in [1.0, -1.0]:
+		var m := Psx.mat(Color.WHITE, tex, Vector2(dir, 1.0), 0.6)
+		m.set_shader_parameter("emission_from_tex", true)
+		m.set_shader_parameter("emission_energy", 0.45)
+		mats.append(m)
+	var board := QuadMesh.new()
+	board.size = Vector2(2.4, 0.6)
+	var last := -99
+	for i in range(0, SAMPLES, 3):
+		var h0 := atan2(-tangents[(i - 6 + SAMPLES) % SAMPLES].x, -tangents[(i - 6 + SAMPLES) % SAMPLES].z)
+		var h1 := atan2(-tangents[(i + 6) % SAMPLES].x, -tangents[(i + 6) % SAMPLES].z)
+		var bend := wrapf(h1 - h0, -PI, PI)
+		if absf(bend) < 0.3 or i - last < 5:
+			continue
+		last = i
+		var outside := _right(i) if bend > 0.0 else -_right(i)   # left bend -> boards on the right
+		var mi := MeshInstance3D.new()
+		mi.mesh = board
+		mi.position = pts[i] + outside * (ROAD_WIDTH * 0.5 + 1.0) + Vector3.UP * 1.05
+		mi.rotation.y = atan2(-outside.x, -outside.z)          # +Z faces the road
+		var basis_x := Vector3(cos(mi.rotation.y), 0.0, -sin(mi.rotation.y))
+		mi.material_override = mats[0] if basis_x.dot(tangents[i]) > 0.0 else mats[1]
+		add_child(mi)
+
+
 ## One neon sign stutters like a dying tube. Creepy-cozy.
 func _flicker(dt: float) -> void:
 	_flicker_t -= dt
@@ -413,6 +500,16 @@ func _hud() -> void:
 	_hud_time = _label(layer, Vector2(8, 6), 12, Color(1.0, 0.85, 0.55))
 	_hud_speed = _label(layer, Vector2(8, 22), 10, Color(0.8, 0.9, 1.0))
 	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.85, 0.85, 0.9))
+	_codec = Codec.new()
+	layer.add_child(_codec)
+	var heat_label := _label(layer, Vector2(392, 236), 8, Color(1.0, 0.6, 0.3))
+	heat_label.text = "HEAT"
+	for k in 10:
+		var cell := ColorRect.new()
+		cell.position = Vector2(392 + k * 8, 248)
+		cell.size = Vector2(6, 10)
+		layer.add_child(cell)
+		_heat_cells.append(cell)
 	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: WASD  J/L drift  R reset  TAB showroom  F2 resolution"
 
 
