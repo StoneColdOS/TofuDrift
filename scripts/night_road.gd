@@ -338,8 +338,8 @@ func _shops() -> void:
 # ---------------------------------------------------------------- heat, flash, radio
 
 func _on_heat_maxed() -> void:
-	_flash_t = 0.75
-	_say_once("flash", "okabe", "...did the mountain just blink?")
+	# The wireframe flash is kept for story moments (e.g. the Old Tunnel): set _flash_t = 0.75 to fire it.
+	_say_once("heatmax", "dee", "Tires are SCREAMING. Love it!")
 
 
 func _update_heat(dt: float) -> void:
