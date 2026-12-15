@@ -2,8 +2,8 @@
 class_name ChaseCam
 extends Camera3D
 
-@export var distance := 6.4
-@export var height := 2.3
+@export var distance := 4.6
+@export var height := 3.3
 
 var target: Car
 var _started := false
@@ -22,7 +22,7 @@ func _physics_process(dt: float) -> void:
 	if not _started:
 		global_position = desired
 		_started = true
-	global_position = global_position.lerp(desired, 1.0 - exp(-5.0 * dt))
-	look_at(target.global_position + Vector3.UP * 0.9 + dir * 2.5, Vector3.UP)
+	global_position = global_position.lerp(desired, 1.0 - exp(-10.0 * dt))
+	look_at(target.global_position + Vector3.UP * 0.6 + dir * 3.0, Vector3.UP)
 	var speed01 := clampf(absf(target.speed) / target.max_speed, 0.0, 1.0)
 	fov = lerpf(fov, 66.0 + speed01 * 14.0, 1.0 - exp(-3.0 * dt))
