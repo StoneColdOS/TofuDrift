@@ -341,7 +341,7 @@ func _shops() -> void:
 
 func _on_heat_maxed() -> void:
 	# The wireframe flash is kept for story moments (e.g. the Old Tunnel): set _flash_t = 0.75 to fire it.
-	_say_once("heatmax", "dee", "Tires are SCREAMING. Love it!")
+	_say_once("heatmax", "captain", "Tires are SCREAMING. Love it!")
 
 
 func _update_heat(dt: float) -> void:
@@ -360,11 +360,11 @@ func _update_heat(dt: float) -> void:
 func _radio(dt: float) -> void:
 	_story_t += dt
 	if _story_t > 2.5:
-		_say_once("intro", "okabe", "Pass is slick tonight. Don't be a hero.")
+		_say_once("intro", "general", "Pass is slick tonight. Don't be a hero.")
 	if car.heat > 0.5:
-		_say_once("tires", "okabe", "Easy on the tires! Those aren't free.")
+		_say_once("tires", "general", "Easy on the tires! Those aren't free.")
 	if car.position.distance_to(pts[150]) < 45.0:
-		_say_once("arcade", "dee", "Arcade order's going cold. Move it!")
+		_say_once("arcade", "captain", "Arcade order's going cold. Move it!")
 	if car.position.distance_to(pts[250]) < 45.0:
 		_say_once("ridge", "general", "Courier. Stay off the ridge road tonight.")
 	if car.position.distance_to(pts[300]) < 45.0:
@@ -480,7 +480,7 @@ func _giants() -> void:
 		var d := car.position.distance_to(pos)
 		_cam.shake(clampf(1.2 - d / 450.0, 0.15, 0.6) * 0.35)
 		if d < 420.0:
-			_say_once("giants", "okabe", "...Eyes on the road, kid. Don't look up there."))
+			_say_once("giants", "general", "...Eyes on the road, kid. Don't look up there."))
 
 
 func _skyline() -> void:
