@@ -90,6 +90,15 @@ def bevel_sharp(bm, width, angle_deg=30, segs=2):
         bmesh.ops.bevel(bm, geom=edges, offset=width, segments=segs, profile=0.5, affect="EDGES", clamp_overlap=True)
 
 
+def soften(bm, sharp_deg=45):
+    """Smooth shading across bevels so panels roll off softly, like the reference."""
+    for f in bm.faces:
+        f.smooth = True
+    for e in bm.edges:
+        if len(e.link_faces) == 2:
+            e.smooth = e.calc_face_angle(0) < math.radians(sharp_deg)
+
+
 def planar_uv(bm, x0, x1, z0, z1):
     uv = bm.loops.layers.uv.verify()
     for f in bm.faces:
@@ -109,6 +118,7 @@ def profile_solid(name, pts, width, bevel, uvbox, assign):
     bevel_sharp(bm, bevel)
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4], quad_method="BEAUTY", ngon_method="BEAUTY")
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    soften(bm)
     planar_uv(bm, *uvbox)
     for f in bm.faces:
         f.material_index = assign(f.normal)
@@ -135,6 +145,15 @@ body = profile_solid(
 )
 body.data.materials.append(M["side"])
 body.data.materials.append(M["paint"])
+
+# fender flares: a raised lip around each arch
+for cx in (WB, -WB):
+    outer = [(cx - 0.47 * math.cos(math.pi * i / 10), 0.33 + 0.47 * math.sin(math.pi * i / 10)) for i in range(11)]
+    inner = [(cx - 0.405 * math.cos(math.pi * i / 10), 0.33 + 0.405 * math.sin(math.pi * i / 10)) for i in range(11)][::-1]
+    for side in (-1, 1):
+        fl = profile_solid("Flare", outer + inner, 0.06, 0.018, (-1.95, 1.95, 0.25, 0.95), lambda n: 0)
+        fl.location.y = side * 0.815
+        fl.data.materials.append(M["side"])
 
 # greenhouse (glass + pillars), narrower than the body for tumblehome
 gh_pts = [(0.82, 0.79), (0.02, 1.27), (-1.3, 1.29), (-1.77, 0.83)]
@@ -191,7 +210,7 @@ def quad(name, w, h, loc, mat, facing):
 
 
 # fascia cards (front lights/grille, rear lights)
-quad("FrontFascia", 1.5, 0.2, (1.893, 0, 0.555), M["front"], "+x")
+quad("FrontFascia", 1.52, 0.22, (1.893, 0, 0.56), M["front"], "+x")
 quad("RearPanel", 1.5, 0.32, (-1.852, 0, 0.63), M["rear"], "-x")
 
 # bumpers: silver with black rub strip, like the reference
@@ -275,7 +294,7 @@ def floor():
     b.inputs["Roughness"].default_value = 0.35
     tc = N.new("ShaderNodeTexCoord")
     mp = N.new("ShaderNodeMapping")
-    mp.inputs["Scale"].default_value = (26, 26, 1)
+    mp.inputs["Scale"].default_value = (30, 30, 1)
     img = N.new("ShaderNodeTexImage")
     img.image = bpy.data.images.load(os.path.join(TEX, "checker.png"))
     img.interpolation = "Closest"
@@ -379,7 +398,7 @@ scene.view_settings.look = "None"
 scene.view_settings.exposure = -0.35
 
 cam_d = bpy.data.cameras.new("Cam")
-cam_d.lens = 50
+cam_d.lens = 45
 cam = bpy.data.objects.new("Cam", cam_d)
 scene.collection.objects.link(cam)
 scene.camera = cam
@@ -396,13 +415,13 @@ bpy.ops.wm.save_as_mainfile(filepath=os.path.join(CAR, "hatch.blend"))
 
 shots = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["front", "rear"]
 if "front" in shots:
-    shoot("showroom_front", (5.6, -5.0, 2.0))
+    shoot("showroom_front", (4.9, -4.5, 1.55), (0.15, 0, 0.6))
 if "side" in shots:
     shoot("inspect_side", (0.2, -7.5, 0.9), (0, 0, 0.7))
 if "top" in shots:
     shoot("inspect_top", (4.0, -3.0, 3.2), (0, 0, 0.6))
 if "rear" in shots:
-    shoot("showroom_rear", (-5.4, -5.2, 2.1))
+    shoot("showroom_rear", (-4.8, -4.6, 1.6), (-0.15, 0, 0.6))
 
 # game-ready export (car only)
 bpy.ops.object.select_all(action="DESELECT")

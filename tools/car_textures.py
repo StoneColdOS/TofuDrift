@@ -80,7 +80,7 @@ def glass_side():
         d.polygon(P, fill=(13, 15, 16))
         cx = sum(p[0] for p in P) / len(P)
         cy = sum(p[1] for p in P) / len(P)
-        inner = [(cx + (x - cx) * 0.95, cy + (y - cy) * 0.86) for x, y in P]
+        inner = [(cx + (x - cx) * 0.93, cy + (y - cy) * 0.8) for x, y in P]
         # glass gradient: light top-left, dark bottom
         mask = Image.new("L", (w, h), 0)
         ImageDraw.Draw(mask).polygon(inner, fill=255)
@@ -115,13 +115,13 @@ def front():
         d.rectangle([a + 5, 8, a + 20, 15], fill=(250, 251, 252))
         d.rectangle([a, 5, b, h - 6], outline=(90, 96, 100))
 
-    lamp(30, 84)
-    lamp(172, 226)
-    d.rectangle([6, 5, 27, h - 6], fill=(234, 150, 44))
-    d.rectangle([229, 5, 250, h - 6], fill=(234, 150, 44))
+    lamp(26, 96)
+    lamp(160, 230)
+    d.rectangle([4, 5, 23, h - 6], fill=(234, 150, 44))
+    d.rectangle([233, 5, 252, h - 6], fill=(234, 150, 44))
     for y in range(9, h - 7, 4):
-        d.line([(90, y), (166, y)], fill=(48, 52, 56))
-    d.line([(90, 6), (166, 6)], fill=(80, 86, 92))
+        d.line([(100, y), (156, y)], fill=(48, 52, 56))
+    d.line([(100, 6), (156, 6)], fill=(80, 86, 92))
     noise(img, 8)
     img.save(os.path.join(OUT, "front.png"))
 
