@@ -1,0 +1,37 @@
+; Engine configuration file.
+; Godot 4.5+
+
+config_version=5
+
+[application]
+
+config/name="tofudrift"
+config/description="Pre-dawn mountain deliveries in a navy 80s hatch."
+run/main_scene="res://scenes/night_road.tscn"
+config/features=PackedStringArray("4.5", "Mobile")
+
+[autoload]
+
+InputSetup="*res://scripts/input_setup.gd"
+
+[display]
+
+window/size/viewport_width=480
+window/size/viewport_height=270
+window/size/window_width_override=1440
+window/size/window_height_override=810
+window/stretch/mode="viewport"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+
+[filesystem]
+
+import/blender/enabled=false
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/canvas_textures/default_texture_filter=0
+anti_aliasing/quality/msaa_3d=0
+environment/defaults/default_clear_color=Color(0.03, 0.04, 0.09, 1)

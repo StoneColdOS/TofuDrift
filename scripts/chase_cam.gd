@@ -1,0 +1,28 @@
+## Chase camera that follows the car's direction of travel, so drifts show the car sideways.
+class_name ChaseCam
+extends Camera3D
+
+@export var distance := 6.4
+@export var height := 2.3
+
+var target: Car
+var _started := false
+
+
+func _physics_process(dt: float) -> void:
+	if target == null:
+		return
+	var h := target.heading
+	var car_fwd := Vector3(-sin(h), 0.0, -cos(h))
+	var move := Vector3(target.vel.x, 0.0, target.vel.y)
+	var dir := car_fwd
+	if move.length() > 3.0:
+		dir = (car_fwd * 0.35 + move.normalized() * 0.65).normalized()
+	var desired := target.global_position - dir * distance + Vector3.UP * height
+	if not _started:
+		global_position = desired
+		_started = true
+	global_position = global_position.lerp(desired, 1.0 - exp(-5.0 * dt))
+	look_at(target.global_position + Vector3.UP * 0.9 + dir * 2.5, Vector3.UP)
+	var speed01 := clampf(absf(target.speed) / target.max_speed, 0.0, 1.0)
+	fov = lerpf(fov, 66.0 + speed01 * 14.0, 1.0 - exp(-3.0 * dt))

@@ -1,0 +1,366 @@
+## Vibe slice: a foggy 4 AM loop road with streetlights, neon shops and the navy hatch.
+## Everything is generated here so it is easy to tweak numbers and re-run.
+extends Node3D
+
+const SKYLINE := preload("res://shaders/skyline.gdshader")
+const ROAD_WIDTH := 9.0
+const SAMPLES := 400            # points around the loop (~2 m apart)
+const SEGMENT := 10             # samples per road mesh piece (keeps per-mesh light counts low)
+const LAMP_EVERY := 14          # samples between streetlights (~28 m)
+const NEON := [Color(1.0, 0.25, 0.62), Color(0.2, 0.95, 0.92), Color(1.0, 0.62, 0.18), Color(0.55, 1.0, 0.35)]
+
+var pts: Array[Vector3] = []
+var tangents: Array[Vector3] = []
+var car: Car
+var rng := RandomNumberGenerator.new()
+
+var _clock_minutes := 4.0 * 60.0 + 12.0
+var _hud_time: Label
+var _hud_speed: Label
+var _hud_hint: Label
+var _hint_timer := 9.0
+
+
+func _ready() -> void:
+	rng.seed = 4012
+	_environment()
+	_build_curve()
+	_ground()
+	_road()
+	_guardrail()
+	_lamps()
+	_shops()
+	_trees()
+	_skyline()
+	_spawn_car()
+	_hud()
+	Psx.add_post(self)
+
+
+func _physics_process(_dt: float) -> void:
+	if not "--autopilot" in OS.get_cmdline_user_args():
+		return
+	# Find the closest road point, aim a little ahead, flick the drift stick in bends.
+	var best := 0
+	var bd := INF
+	for i in range(0, SAMPLES, 2):
+		var d := car.position.distance_squared_to(pts[i])
+		if d < bd:
+			bd = d
+			best = i
+	var ahead := pts[(best + 9) % SAMPLES]
+	var to := ahead - car.position
+	var want := atan2(-to.x, -to.z)
+	var err := wrapf(want - car.heading, -PI, PI)
+	car.ai_steer = clampf(err * 2.5, -1.0, 1.0)
+	car.ai_drift = clampf(err * 3.0, -1.0, 1.0) if absf(err) > 0.12 else 0.0
+	car.ai_throttle = 0.85 if absf(err) < 0.5 else 0.4
+	car.ai = true
+
+
+func _process(dt: float) -> void:
+	if Input.is_action_just_pressed("toggle_scene"):
+		get_tree().change_scene_to_file("res://scenes/showroom.tscn")
+		return
+	_clock_minutes += dt * 0.5   # one in-game minute every two seconds
+	var hm := int(_clock_minutes)
+	_hud_time.text = "%02d:%02d AM" % [hm / 60, hm % 60]
+	_hud_speed.text = "%3d km/h" % int(absf(car.speed) * 3.6)
+	_hint_timer -= dt
+	_hud_hint.modulate.a = clampf(_hint_timer, 0.0, 1.0)
+
+
+# ---------------------------------------------------------------- world
+
+func _environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.03, 0.04, 0.09)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.3, 0.36, 0.6)
+	env.ambient_light_energy = 0.6
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.07, 0.08, 0.16)
+	env.fog_density = 0.018
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 0.9
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var moon := DirectionalLight3D.new()
+	moon.rotation_degrees = Vector3(-35, -40, 0)
+	moon.light_color = Color(0.55, 0.62, 0.95)
+	moon.light_energy = 0.18
+	add_child(moon)
+
+
+func _build_curve() -> void:
+	# A wobbly loop, ~800 m around: tight bends and a couple of sweepers.
+	for i in SAMPLES:
+		var t := TAU * i / SAMPLES
+		var r := 120.0 * (1.0 + 0.22 * sin(3.0 * t) + 0.1 * cos(5.0 * t + 0.6))
+		pts.append(Vector3(cos(t) * r, 0.0, sin(t) * r))
+	for i in SAMPLES:
+		tangents.append((pts[(i + 1) % SAMPLES] - pts[(i - 1 + SAMPLES) % SAMPLES]).normalized())
+
+
+func _right(i: int) -> Vector3:
+	var t := tangents[i]
+	return Vector3(-t.z, 0.0, t.x)
+
+
+func _ground() -> void:
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(700, 700)
+	var tex := Psx.noise_tex(32, Color(0.07, 0.1, 0.08), 0.03, 1)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = Psx.mat(Color.WHITE, tex, Vector2(140, 140), 1.0)
+	add_child(mi)
+
+
+func _road_texture() -> ImageTexture:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	var r := RandomNumberGenerator.new()
+	r.seed = 7
+	for y in 64:
+		for x in 64:
+			var d := r.randf_range(-0.035, 0.035)
+			var c := Color(0.16 + d, 0.165 + d, 0.19 + d)
+			if x <= 2 or x >= 61:
+				c = Color(0.75, 0.75, 0.7)            # edge lines
+			elif x >= 31 and x <= 32 and y < 32:
+				c = Color(0.85, 0.72, 0.3)            # dashed centre line
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+
+func _road() -> void:
+	var m := Psx.mat(Color.WHITE, _road_texture(), Vector2.ONE, 0.55)
+	var dist := 0.0
+	for s in range(0, SAMPLES, SEGMENT):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(s, s + SEGMENT):
+			var a := i % SAMPLES
+			var b := (i + 1) % SAMPLES
+			var seg := pts[a].distance_to(pts[b])
+			var v0 := dist / 8.0
+			var v1 := (dist + seg) / 8.0
+			dist += seg
+			var al := pts[a] - _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
+			var ar := pts[a] + _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
+			var bl := pts[b] - _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
+			var br := pts[b] + _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
+			for v in [[al, Vector2(0, v0)], [bl, Vector2(0, v1)], [ar, Vector2(1, v0)],
+					[ar, Vector2(1, v0)], [bl, Vector2(0, v1)], [br, Vector2(1, v1)]]:
+				st.set_normal(Vector3.UP)
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = m
+		add_child(mi)
+
+
+func _guardrail() -> void:
+	var rail := Psx.mat(Color(0.62, 0.65, 0.7), null, Vector2.ONE, 0.35)
+	var off := ROAD_WIDTH * 0.5 + 0.9
+	for s in range(0, SAMPLES, SEGMENT):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(s, s + SEGMENT):
+			var a := i % SAMPLES
+			var b := (i + 1) % SAMPLES
+			var pa := pts[a] + _right(a) * off
+			var pb := pts[b] + _right(b) * off
+			var n := -_right(a)
+			for v in [pa + Vector3.UP * 0.45, pb + Vector3.UP * 0.45, pa + Vector3.UP * 0.75,
+					pa + Vector3.UP * 0.75, pb + Vector3.UP * 0.45, pb + Vector3.UP * 0.75]:
+				st.set_normal(n)
+				st.add_vertex(v)
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = rail
+		add_child(mi)
+	# posts
+	var post := BoxMesh.new()
+	post.size = Vector3(0.12, 0.75, 0.12)
+	post.material = Psx.mat(Color(0.45, 0.47, 0.52))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = post
+	mm.instance_count = SAMPLES / 2
+	for k in mm.instance_count:
+		var i := k * 2
+		mm.set_instance_transform(k, Transform3D(Basis(), pts[i] + _right(i) * off + Vector3.UP * 0.37))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+
+
+func _lamps() -> void:
+	var pole_m := Psx.mat(Color(0.22, 0.24, 0.3), null, Vector2.ONE, 0.5)
+	var head_m := Psx.glow(Color(1.0, 0.8, 0.5), 4.0)
+	for i in range(0, SAMPLES, LAMP_EVERY):
+		var g := Node3D.new()
+		var side := -_right(i)
+		g.position = pts[i] + side * (ROAD_WIDTH * 0.5 + 1.4)
+		g.rotation.y = atan2(side.x, side.z)   # local -Z points at the road
+		var pole := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.07
+		cyl.bottom_radius = 0.1
+		cyl.height = 6.6
+		cyl.radial_segments = 6
+		pole.mesh = cyl
+		pole.material_override = pole_m
+		pole.position.y = 3.3
+		g.add_child(pole)
+		var arm := MeshInstance3D.new()
+		var arm_mesh := BoxMesh.new()
+		arm_mesh.size = Vector3(0.1, 0.1, 2.0)
+		arm.mesh = arm_mesh
+		arm.material_override = pole_m
+		arm.position = Vector3(0, 6.5, -1.0)
+		g.add_child(arm)
+		var head := MeshInstance3D.new()
+		var head_mesh := BoxMesh.new()
+		head_mesh.size = Vector3(0.45, 0.12, 0.7)
+		head.mesh = head_mesh
+		head.material_override = head_m
+		head.position = Vector3(0, 6.42, -2.0)
+		g.add_child(head)
+		var light := OmniLight3D.new()
+		light.position = Vector3(0, 5.8, -2.0)
+		light.omni_range = 18.0
+		light.light_energy = 6.0
+		light.omni_attenuation = 0.8
+		light.light_color = Color(1.0, 0.7, 0.4)
+		g.add_child(light)
+		add_child(g)
+
+
+func _shops() -> void:
+	var wall := Psx.noise_tex(32, Color(0.17, 0.18, 0.24), 0.03, 3)
+	var spots := [55, 150, 248, 335]
+	for k in spots.size():
+		var i: int = spots[k]
+		var col: Color = NEON[k % NEON.size()]
+		var g := Node3D.new()
+		var side := _right(i)
+		g.position = pts[i] + side * (ROAD_WIDTH * 0.5 + 7.5)
+		g.rotation.y = atan2(side.x, side.z)   # local -Z faces the road
+		g.add_child(_box(Vector3(9, 4.6, 6), Vector3(0, 2.3, 0), Psx.mat(Color.WHITE, wall, Vector2(3, 2))))
+		g.add_child(_box(Vector3(9.4, 0.3, 6.4), Vector3(0, 4.7, 0), Psx.mat(Color(0.1, 0.11, 0.15))))
+		g.add_child(_box(Vector3(4.4, 1.1, 0.12), Vector3(0, 3.6, -3.06), Psx.glow(col, 5.0)))
+		g.add_child(_box(Vector3(4.0, 0.75, 0.14), Vector3(0, 3.6, -3.08), Psx.mat(Color(0.06, 0.03, 0.07))))
+		for x in [-1.3, -0.45, 0.4, 1.25]:
+			g.add_child(_box(Vector3(0.5, 0.42, 0.16), Vector3(x, 3.6, -3.1), Psx.glow(col, 5.0)))
+		g.add_child(_box(Vector3(3.0, 1.8, 0.08), Vector3(-2.2, 1.3, -3.04), Psx.glow(Color(0.35, 0.25, 0.1), 0.6)))
+		g.add_child(_box(Vector3(0.8, 1.7, 0.7), Vector3(3.2, 0.85, -3.45), Psx.glow(Color(0.85, 0.92, 1.0), 2.0)))
+		var light := OmniLight3D.new()
+		light.position = Vector3(0, 3.0, -5.5)
+		light.omni_range = 16.0
+		light.light_energy = 6.0
+		light.omni_attenuation = 0.8
+		light.light_color = col
+		g.add_child(light)
+		add_child(g)
+
+
+func _box(size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
+	var b := BoxMesh.new()
+	b.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = b
+	mi.material_override = m
+	mi.position = pos
+	return mi
+
+
+func _trees() -> void:
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 1.5
+	cone.height = 5.0
+	cone.radial_segments = 5
+	cone.rings = 1
+	cone.material = Psx.mat(Color(0.08, 0.17, 0.14))
+	var spots: Array[Transform3D] = []
+	var tries := 0
+	while spots.size() < 520 and tries < 6000:
+		tries += 1
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(20.0, 300.0)
+		var p := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var near := INF
+		for i in range(0, SAMPLES, 4):
+			near = minf(near, p.distance_squared_to(pts[i]))
+		if near < 13.0 * 13.0:
+			continue
+		var sc := rng.randf_range(0.7, 1.8)
+		spots.append(Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 2.5 * sc))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = cone
+	mm.instance_count = spots.size()
+	for k in spots.size():
+		mm.set_instance_transform(k, spots[k])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+
+
+func _skyline() -> void:
+	var ring := CylinderMesh.new()
+	ring.top_radius = 420.0
+	ring.bottom_radius = 420.0
+	ring.height = 400.0
+	ring.radial_segments = 48
+	ring.cap_top = false
+	ring.cap_bottom = false
+	var m := ShaderMaterial.new()
+	m.shader = SKYLINE
+	var mi := MeshInstance3D.new()
+	mi.mesh = ring
+	mi.material_override = m
+	mi.position.y = 150.0
+	add_child(mi)
+
+
+func _spawn_car() -> void:
+	car = Car.new()
+	add_child(car)
+	var xf := Transform3D(Basis.looking_at(tangents[0], Vector3.UP), pts[0])
+	car.place(xf)
+	var cam := ChaseCam.new()
+	cam.far = 1000.0
+	cam.target = car
+	add_child(cam)
+	cam.make_current()
+
+
+func _hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 60
+	add_child(layer)
+	_hud_time = _label(layer, Vector2(8, 6), 12, Color(1.0, 0.85, 0.55))
+	_hud_speed = _label(layer, Vector2(8, 22), 10, Color(0.8, 0.9, 1.0))
+	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.85, 0.85, 0.9))
+	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom\nkeys: WASD  J/L drift  R reset  TAB showroom"
+
+
+func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:
+	var l := Label.new()
+	l.position = pos
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	l.add_theme_constant_override("shadow_offset_x", 1)
+	l.add_theme_constant_override("shadow_offset_y", 1)
+	parent.add_child(l)
+	return l

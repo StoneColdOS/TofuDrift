@@ -1,3 +1,6 @@
 __pycache__/
 assets/car/renders/inspect_*
 *.blend1
+.godot/
+*.import.tmp
+export/

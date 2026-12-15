@@ -1,0 +1,127 @@
+## Arcade car with Inertial Drift-style twin-stick handling.
+## Left stick steers (gently). Right stick swings the tail: the car yaws and loses grip,
+## so momentum carries it sideways until you let go.
+class_name Car
+extends Node3D
+
+const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
+const WHEEL_RADIUS := 0.31
+
+@export var accel := 11.0
+@export var max_speed := 42.0          # m/s (~150 km/h)
+@export var brake_force := 22.0
+@export var reverse_max := 8.0
+@export var steer_rate := 1.0          # rad/s from the left stick
+@export var drift_rate := 1.9          # rad/s from the right stick
+@export var grip := 28.0               # how fast sideways slip dies (m/s^2)
+@export var drift_grip := 3.5          # grip while the drift stick is held
+
+var vel := Vector2.ZERO                # world velocity on the XZ plane
+var heading := 0.0
+var yaw_rate := 0.0
+var speed := 0.0                       # forward speed, m/s
+var slip := 0.0                        # sideways speed, m/s
+var drift_amount := 0.0
+
+var ai := false                        # demo autopilot drives instead of the player
+var ai_throttle := 0.0
+var ai_steer := 0.0
+var ai_drift := 0.0
+
+var _spawn := Transform3D.IDENTITY
+var _visual: Node3D
+var _wheels: Array[Node3D] = []
+var _front: Array[Node3D] = []
+
+
+func _ready() -> void:
+	_visual = Node3D.new()
+	add_child(_visual)
+	var model := MODEL.instantiate() as Node3D
+	model.rotation.y = PI  # model faces +Z; game forward is -Z
+	_visual.add_child(model)
+	Psx.convert_tree(model)
+	for n in model.find_children("Wheel pivot*", "", true, false):
+		_wheels.append(n)
+		if n.position.z > 0.0:
+			_front.append(n)
+	for side in [-1.0, 1.0]:
+		var head := SpotLight3D.new()
+		head.position = Vector3(side * 0.55, 0.62, -1.95)
+		head.rotation.x = -0.07
+		head.spot_range = 42.0
+		head.spot_angle = 30.0
+		head.light_energy = 5.0
+		head.light_color = Color(1.0, 0.93, 0.78)
+		_visual.add_child(head)
+	var tail := OmniLight3D.new()
+	tail.position = Vector3(0, 0.6, 2.1)
+	tail.omni_range = 3.5
+	tail.light_energy = 0.5
+	tail.light_color = Color(1.0, 0.15, 0.12)
+	_visual.add_child(tail)
+
+
+func place(xform: Transform3D) -> void:
+	_spawn = xform
+	position = xform.origin
+	var fwd := -xform.basis.z
+	heading = atan2(-fwd.x, -fwd.z)
+	rotation = Vector3(0, heading, 0)
+	vel = Vector2.ZERO
+	yaw_rate = 0.0
+
+
+func _physics_process(dt: float) -> void:
+	if Input.is_action_just_pressed("reset"):
+		place(_spawn)
+	var throttle := Input.get_action_strength("throttle")
+	var brake := Input.get_action_strength("brake")
+	var steer := Input.get_axis("steer_right", "steer_left")   # + = left
+	var drift := Input.get_axis("drift_right", "drift_left")
+	if ai:
+		throttle = ai_throttle
+		brake = 0.0
+		steer = ai_steer
+		drift = ai_drift
+
+	var fwd := Vector2(-sin(heading), -cos(heading))
+	var right := Vector2(cos(heading), -sin(heading))
+	var f := vel.dot(fwd)
+	var l := vel.dot(right)
+
+	f += throttle * accel * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
+	if brake > 0.0:
+		if f > 0.5:
+			f = move_toward(f, 0.0, brake * brake_force * dt)
+		else:
+			f = move_toward(f, -reverse_max, brake * accel * 0.6 * dt)
+	f = move_toward(f, 0.0, (0.6 + 0.012 * f * f) * dt)   # rolling + air drag
+	f = clampf(f, -reverse_max, max_speed)
+
+	drift_amount = lerpf(drift_amount, absf(drift), 1.0 - exp(-5.0 * dt))
+	l = move_toward(l, 0.0, lerpf(grip, drift_grip, drift_amount) * dt)
+
+	var speed_factor := clampf(absf(f) / 10.0, 0.0, 1.0) * (1.0 if f >= 0.0 else -1.0)
+	var target_yaw := (steer * steer_rate + drift * drift_rate) * speed_factor
+	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-6.0 * dt))
+
+	vel = fwd * f + right * l
+	heading += yaw_rate * dt
+	position += Vector3(vel.x, 0.0, vel.y) * dt
+	if Vector2(position.x, position.z).length() > 330.0:
+		place(_spawn)
+	rotation.y = heading
+	speed = f
+	slip = l
+	_animate(dt, steer, f, l)
+
+
+func _animate(dt: float, steer: float, f: float, l: float) -> void:
+	var k := 1.0 - exp(-6.0 * dt)
+	_visual.rotation.z = lerpf(_visual.rotation.z, clampf(l * 0.01 + yaw_rate * f * 0.003, -0.07, 0.07), k)
+	_visual.rotation.x = lerpf(_visual.rotation.x, 0.0, k)
+	for w in _wheels:
+		w.rotation.x += f * dt / WHEEL_RADIUS
+	for w in _front:
+		w.rotation.y = lerpf(w.rotation.y, steer * 0.42, k)

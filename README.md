@@ -30,3 +30,26 @@ SAMPLES=16 python3 tools/build_car.py -- side top   # quick inspection angles
 ```
 python3 tools/render_showroom.py assets/car/midnight_hatchback.blend --paint green   # or blue; add --glb to re-export
 ```
+
+## Godot vibe slice
+
+Open `project.godot` in **Godot 4.5+** and press F5. You start on a foggy 4 AM loop road in the navy hatch.
+
+| Action | Gamepad (Odin) | Keyboard |
+|---|---|---|
+| Gas / brake | RT / LT | W / S |
+| Steer (gentle) | Left stick | A / D |
+| Drift (swing the tail) | Right stick | J / L or arrows |
+| Reset car | Y | R |
+| Showroom ↔ road | Select | Tab |
+
+- `scripts/car.gd`: arcade handling, Inertial Drift style. Tune `steer_rate`, `drift_rate`, `grip`, `drift_grip` in the inspector or the file.
+- `scripts/night_road.gd`: builds the road loop, streetlights, neon shops, trees, sky. All numbers at the top.
+- `shaders/psx.gdshader` (vertex snap, nearest textures), `shaders/psx_post.gdshader` (colour banding + dither), `shaders/skyline.gdshader` (ridge + stars).
+- PS1 resolution: the game renders at 480×270 and scales up (Project Settings → Display → Window).
+- Demo autopilot for captures: `godot --path . -- --autopilot`
+
+### Putting it on the Odin 2 Mini
+1. Editor → Manage Export Templates → download.
+2. Editor Settings → Export → Android: point it at the Android SDK and a Java 17 JDK (Godot can create the debug keystore).
+3. Project → Export → Add → Android, then turn on **Developer mode + USB debugging** on the Odin, plug it in and use the one-click deploy button (top right).
