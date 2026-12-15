@@ -45,7 +45,6 @@ func _ready() -> void:
 	_chevrons()
 	_skyline()
 	_spawn_car()
-	_giants()
 	_hud()
 	_post = Psx.add_post(self)
 	car.heat_maxed.connect(_on_heat_maxed)
