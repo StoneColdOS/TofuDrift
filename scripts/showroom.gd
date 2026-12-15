@@ -6,6 +6,7 @@ const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
 
 var _turntable: Node3D
 var _spin := 0.0
+var _hud: CanvasLayer
 
 
 func _ready() -> void:
@@ -58,6 +59,7 @@ func _ready() -> void:
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	_hud = layer
 	var l := Label.new()
 	l.position = Vector2(8, 6)
 	l.text = "MIDNIGHT HATCHBACK\nRS / J L: spin    SELECT / TAB: drive"
@@ -70,6 +72,7 @@ func _process(dt: float) -> void:
 	if Input.is_action_just_pressed("toggle_scene"):
 		get_tree().change_scene_to_file("res://scenes/night_road.tscn")
 		return
+	_hud.scale = Vector2.ONE * InputSetup.ui_scale()
 	var input := Input.get_axis("drift_left", "drift_right")
 	_spin = lerpf(_spin, 0.35 + input * 2.5, 1.0 - exp(-4.0 * dt))
 	_turntable.rotation.y += _spin * dt

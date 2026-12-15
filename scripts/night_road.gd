@@ -18,6 +18,7 @@ var _clock_minutes := 4.0 * 60.0 + 12.0
 var _hud_time: Label
 var _hud_speed: Label
 var _hud_hint: Label
+var _hud_layer: CanvasLayer
 var _hint_timer := 9.0
 
 
@@ -68,6 +69,8 @@ func _process(dt: float) -> void:
 	_hud_speed.text = "%3d km/h" % int(absf(car.speed) * 3.6)
 	_hint_timer -= dt
 	_hud_hint.modulate.a = clampf(_hint_timer, 0.0, 1.0)
+	_hud_layer.scale = Vector2.ONE * InputSetup.ui_scale()
+	_hud_speed.text += "   " + InputSetup.res_label()
 
 
 # ---------------------------------------------------------------- world
@@ -348,10 +351,11 @@ func _hud() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 60
 	add_child(layer)
+	_hud_layer = layer
 	_hud_time = _label(layer, Vector2(8, 6), 12, Color(1.0, 0.85, 0.55))
 	_hud_speed = _label(layer, Vector2(8, 22), 10, Color(0.8, 0.9, 1.0))
 	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.85, 0.85, 0.9))
-	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom\nkeys: WASD  J/L drift  R reset  TAB showroom"
+	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: WASD  J/L drift  R reset  TAB showroom  F2 resolution"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

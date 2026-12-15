@@ -42,11 +42,12 @@ Open `project.godot` in **Godot 4.5+** and press F5. You start on a foggy 4 AM l
 | Drift (swing the tail) | Right stick | J / L or arrows |
 | Reset car | Y | R |
 | Showroom ↔ road | Select | Tab |
+| Cycle resolution | R3 (click right stick) | F2 |
 
 - `scripts/car.gd`: arcade handling, Inertial Drift style. Tune `steer_rate`, `drift_rate`, `grip`, `drift_grip` in the inspector or the file.
 - `scripts/night_road.gd`: builds the road loop, streetlights, neon shops, trees, sky. All numbers at the top.
 - `shaders/psx.gdshader` (vertex snap, nearest textures), `shaders/psx_post.gdshader` (colour banding + dither), `shaders/skyline.gdshader` (ridge + stars).
-- PS1 resolution: the game renders at 480×270 and scales up (Project Settings → Display → Window).
+- Resolution: renders at 640×360 by default and scales up with hard pixels. Cycle 480×270 / 640×360 / 960×540 / 1280×720 in-game with R3 or F2, or launch with `-- --res=0..3`.
 - Demo autopilot for captures: `godot --path . -- --autopilot`
 
 ### Putting it on the Odin 2 Mini

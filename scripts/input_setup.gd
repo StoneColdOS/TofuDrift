@@ -1,6 +1,10 @@
 ## Autoload: builds the input map in code so keyboard and gamepad both work
-## (Odin 2 Mini, Xbox-style pads, keyboard on PC).
+## (Odin 2 Mini, Xbox-style pads, keyboard on PC). Also owns the render-resolution toggle.
 extends Node
+
+## Internal render sizes (16:9). The picture is scaled up to the screen with hard pixels.
+const RESOLUTIONS: Array[Vector2i] = [Vector2i(480, 270), Vector2i(640, 360), Vector2i(960, 540), Vector2i(1280, 720)]
+var res_index := 1
 
 const DEADZONE := 0.15
 
@@ -23,6 +27,32 @@ func _ready() -> void:
 	_button("reset", JOY_BUTTON_Y)
 	_keys("toggle_scene", [KEY_TAB])
 	_button("toggle_scene", JOY_BUTTON_BACK)
+	_keys("cycle_res", [KEY_F2])
+	_button("cycle_res", JOY_BUTTON_RIGHT_STICK)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--res="):
+			res_index = clampi(int(a.substr(6)), 0, RESOLUTIONS.size() - 1)
+	_apply_res()
+
+
+func _process(_dt: float) -> void:
+	if Input.is_action_just_pressed("cycle_res"):
+		res_index = (res_index + 1) % RESOLUTIONS.size()
+		_apply_res()
+
+
+func _apply_res() -> void:
+	get_tree().root.content_scale_size = RESOLUTIONS[res_index]
+
+
+## Multiply HUD layouts (designed at 480x270) by this so text keeps its on-screen size.
+func ui_scale() -> float:
+	return float(RESOLUTIONS[res_index].y) / 270.0
+
+
+func res_label() -> String:
+	var r := RESOLUTIONS[res_index]
+	return "%dx%d" % [r.x, r.y]
 
 
 func _ensure(action: StringName) -> void:
