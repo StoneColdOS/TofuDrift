@@ -22,6 +22,8 @@ SAMPLES=16 python3 tools/build_car.py -- side top   # quick inspection angles
 
 `midnight_hatchback_rounded.blend` / `.glb` is the rounded variant (≈26k tris: smoother panels, arches, wheels). The original faceted version (≈5.8k tris) is kept alongside it.
 
+`midnight_hatchback_refined.blend` / `.glb` is the current pick: all-navy monochrome body, rebuilt one-piece rear with a narrow black trim and wrap lenses (≈30k tris).
+
 `assets/car/midnight_hatchback.blend` is the hand-built model (≈5.8k tris, packed pixel textures, wheel pivots, studio lights and cameras).
 `midnight_hatchback.glb` is the car alone for Godot.
 
