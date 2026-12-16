@@ -5,6 +5,8 @@ config_version=5
 
 [application]
 
+config/icon="res://assets/ui/app_icon.png"
+
 config/name="tofudrift"
 config/description="Pre-dawn mountain deliveries in a navy 80s hatch."
 run/main_scene="res://scenes/night_road.tscn"
@@ -34,6 +36,8 @@ import/blender/enabled=false
 3d/solver/solver_iterations=16
 
 [rendering]
+
+textures/vram_compression/import_etc2_astc=true
 
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"

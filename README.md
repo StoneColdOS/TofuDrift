@@ -55,6 +55,12 @@ Open `project.godot` in **Godot 4.5+** and press F5. You start on a foggy 4 AM l
 - Demo autopilot for captures: `godot --path . -- --autopilot`
 
 ### Putting it on the Odin 2 Mini
-1. Editor → Manage Export Templates → download.
-2. Editor Settings → Export → Android: point it at the Android SDK and a Java 17 JDK (Godot can create the debug keystore).
-3. Project → Export → Add → Android, then turn on **Developer mode + USB debugging** on the Odin, plug it in and use the one-click deploy button (top right).
+
+Easiest: copy `export/tofudrift.apk` to the Odin (USB, cloud drive, or a link), tap it, and allow
+"install unknown apps" for whatever app opened it. To update later, install the new APK over the
+old one; it must be signed with the same key (`export/tofudrift_key.pem`, keep it, it's not in git).
+
+Build it: `GODOT=/path/to/godot sh tools/build_android.sh` (see the script for the one-time setup).
+
+Performance overlay: L3 (left stick click) or F3. While it's open, D-pad Up/Right/Down/Left turns
+the food inset, glow, lamp lights and the PS1 filter on and off, so you can see what costs frames.

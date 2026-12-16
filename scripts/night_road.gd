@@ -25,6 +25,9 @@ var _flicker_t := 0.0
 var _post: ShaderMaterial
 var _codec: Codec
 var _food: FoodBox
+var _post_layer: CanvasLayer
+var _env: Environment
+var _debug: DebugOverlay
 var _prev_vel := Vector2.ZERO
 var _orders := 0
 var _flash_t := 0.0
@@ -51,6 +54,7 @@ func _ready() -> void:
 	_spawn_car()
 	_hud()
 	_post = Psx.add_post(self)
+	_post_layer = get_child(get_child_count() - 1) as CanvasLayer
 
 
 func _physics_process(dt: float) -> void:
@@ -62,6 +66,10 @@ func _physics_process(dt: float) -> void:
 
 ## The order in the passenger footwell feels what the car does.
 func _feed_food(dt: float) -> void:
+	if _debug.food == null:
+		_wire_debug()
+	if not _food.visible:
+		return
 	if Input.is_action_just_pressed("reset"):
 		_next_order()
 	var a := (car.vel - _prev_vel) / dt
@@ -88,6 +96,16 @@ func _nearest(p: Vector3) -> int:
 			bd = d
 			best = i
 	return best
+
+
+## Give the debug overlay handles to everything it can switch off (built by now).
+func _wire_debug() -> void:
+	_debug.env = _env
+	_debug.food = _food
+	_debug.post_layer = _post_layer
+	for l in find_children("*", "OmniLight3D", true, false):
+		if not car.is_ancestor_of(l):
+			_debug.lights.append(l)
 
 
 ## Placeholder for real deliveries: orders alternate bento / ramen. R (reset) starts a new one.
@@ -168,6 +186,7 @@ func _process(dt: float) -> void:
 
 func _environment() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.03, 0.04, 0.09)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -673,7 +692,9 @@ func _hud() -> void:
 			_food.spill_tilt = 0.14
 	layer.add_child(_food)
 	_food.stage_changed.connect(_on_food_stage)
-	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution"
+	_debug = DebugOverlay.new()
+	layer.add_child(_debug)
+	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution  L3 perf\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:
