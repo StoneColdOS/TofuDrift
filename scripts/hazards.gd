@@ -22,6 +22,7 @@ var _cones: Array = []    # {node, pos, vel, spin, down}
 var _rocks: Array = []    # {pos (Vector3), r}
 var _holes: Array = []    # {pos, r, cool}
 var _rail_cool := 0.0
+var _boxes: Array = []    # {xf, half (x across, y = local z), cool}: buildings
 
 
 func build() -> void:
@@ -113,6 +114,7 @@ func _physics_process(dt: float) -> void:
 	_hit_cones()
 	_hit_rocks()
 	_hit_holes(dt)
+	_hit_boxes(dt)
 	_fly_cones(dt)
 
 
@@ -224,6 +226,41 @@ func _hit_holes(dt: float) -> void:
 				h["cool"] = 0.8
 				car.vel *= 0.96
 				_jolt(clampf(spd / 45.0, 0.12, 0.65), clampf(spd / 60.0, 0.1, 0.5))
+
+
+## A solid building footprint (oriented box on the ground).
+func add_box(xf: Transform3D, half: Vector2) -> void:
+	_boxes.append({"xf": xf, "half": half, "cool": 0.0})
+
+
+func _hit_boxes(dt: float) -> void:
+	var rad := 1.3   # the car as a circle is plenty for walls
+	for b in _boxes:
+		b["cool"] = maxf(b["cool"] - dt, 0.0)
+		var xf: Transform3D = b["xf"]
+		var d := car.position - xf.origin
+		var ax := xf.basis.x.normalized()
+		var az := xf.basis.z.normalized()
+		var lp := Vector2(d.dot(ax), d.dot(az))
+		var half: Vector2 = b["half"]
+		var closest := Vector2(clampf(lp.x, -half.x, half.x), clampf(lp.y, -half.y, half.y))
+		var off := lp - closest
+		if off.length() >= rad:
+			continue
+		if off.length() < 0.001:   # centre inside the box: push out the nearest face
+			off = Vector2(0, signf(lp.y) if lp.y != 0.0 else 1.0)
+		var nl := off.normalized()
+		var n3 := ax * nl.x + az * nl.y
+		var n := Vector2(n3.x, n3.z)
+		car.position += n3 * (rad - (lp - closest).length())
+		var vn := car.vel.dot(n)
+		if vn < 0.0:
+			car.vel -= n * vn * 1.5
+			car.vel *= 0.6
+			_glance(road._nearest(car.position), 0.3)
+			if -vn > 2.0 and b["cool"] <= 0.0:
+				b["cool"] = 0.4
+				_jolt(clampf(-vn / 15.0, 0.2, 1.0), clampf(-vn / 15.0, 0.2, 1.0))
 
 
 ## Knocked cones fly, bounce and come to rest on their sides.

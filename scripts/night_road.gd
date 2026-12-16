@@ -50,6 +50,7 @@ func _ready() -> void:
 	_guardrail()
 	_lamps()
 	_shops()
+	_tofu_shop()
 	_trees()
 	_chevrons()
 	_skyline()
@@ -250,6 +251,10 @@ const TEX_RAIL := preload("res://assets/env/guardrail.png")
 const TEX_CONCRETE := preload("res://assets/env/concrete.png")
 const TEX_BARK := preload("res://assets/env/bark.png")
 const TEX_FOLIAGE := preload("res://assets/env/foliage.png")
+const TOFU_SHOP := preload("res://assets/buildings/tofu_shop.glb")
+const SHOP_AT := 9                 # sample just ahead of the start line: home base, lamp side of the road
+const SHOP_DEPTH := 5.8            # building depth (m), front faces the road
+var _shop_xf := Transform3D.IDENTITY
 const WALL_STRETCHES := [[70, 130], [270, 320]]   # sample ranges with a retaining wall on the lamp side
 
 
@@ -591,6 +596,40 @@ func _box(size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
 	return mi
 
 
+## The tofu shop: home base, right by the start. Its sign, paper lantern and vending machines light
+## the forecourt. Built as one merged mesh (tools/export_shop.py) to keep draw calls down.
+func _tofu_shop() -> void:
+	var i := SHOP_AT
+	var right := _right(i)
+	var gap := 2.4   # concrete apron between the road edge and the shop front
+	var pos := pts[i] - right * (ROAD_WIDTH * 0.5 + gap + SHOP_DEPTH * 0.5)
+	_shop_xf = Transform3D(Basis.looking_at(-right, Vector3.UP), pos)   # local +Z (the front) faces the road
+	var shop: Node3D = TOFU_SHOP.instantiate()
+	shop.transform = _shop_xf
+	add_child(shop)
+	Psx.convert_tree(shop)
+	for m in shop.find_children("light_*", "", true, false):
+		var n := String(m.name)
+		var l := OmniLight3D.new()
+		if n.begins_with("light_lantern"):
+			l.light_color = Color(1.0, 0.72, 0.4)
+			l.light_energy = 3.5
+			l.omni_range = 7.0
+			m.add_child(Psx.halo(Color(1.0, 0.7, 0.35), 1.2, 1.2))
+		elif n.begins_with("light_vending"):
+			l.light_color = Color(0.8, 0.9, 1.0)
+			l.light_energy = 1.3
+			l.omni_range = 4.0
+			l.position = Vector3(0, 0, 1.0)   # just in front of the machine
+		else:   # the sign
+			l.light_color = Color(1.0, 0.93, 0.8)
+			l.light_energy = 1.6
+			l.omni_range = 5.0
+			l.position = Vector3(0, -0.6, 1.2)
+		l.omni_attenuation = 0.8
+		m.add_child(l)
+
+
 func _trees() -> void:
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
@@ -617,6 +656,8 @@ func _trees() -> void:
 		for i in range(0, SAMPLES, 4):
 			near = minf(near, p.distance_squared_to(pts[i]))
 		if near < 13.0 * 13.0:
+			continue
+		if p.distance_to(_shop_xf.origin) < 9.0:   # no trees through the tofu shop
 			continue
 		var sc := rng.randf_range(0.7, 1.8)
 		spots.append(Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 3.4 * sc))
@@ -718,6 +759,7 @@ func _hud() -> void:
 	_hazards.cam = _cam
 	add_child(_hazards)
 	_hazards.build()
+	_hazards.add_box(_shop_xf, Vector2(5.0, SHOP_DEPTH * 0.5))   # don't drive into the shop
 	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution  L3 perf\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution  F3 perf"
 
 
