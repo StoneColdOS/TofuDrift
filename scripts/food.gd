@@ -55,6 +55,7 @@ var _label: Label
 var _rng := RandomNumberGenerator.new()
 var _space: RID
 var _burst_done := false
+var _impact := 0.0              # damage from crashes, on top of what physically moved
 var _noodle_meshes: Array = []
 var _settle := 0.0              # seconds left before damage counts (food settling in its box)
 
@@ -147,6 +148,7 @@ func new_order(what: String) -> void:
 	_puddles = 0
 	_drops.clear()
 	_burst_done = false
+	_impact = 0.0
 	_noodle_meshes.clear()
 	_items.clear()
 	_home.clear()
@@ -293,13 +295,24 @@ func bump(amount: float) -> void:
 	_hop(clampf(amount * 120.0, 0.0, 1.0) * rate)
 
 
-func _hop(k: float) -> void:
+## A crash or a hard bump (guardrail, rock, pothole, cone). k: 0 = nothing .. 1 = full slam.
+## Much harder than road-noise hops: a wall slam really throws things around.
+func hit(k: float) -> void:
+	if _settle > 0.0 or _root == null:
+		return
+	k = clampf(k, 0.0, 1.0)
+	_hop(k * rate, 5.0)
+	_impact += k * 0.1 * rate   # every knock counts a little, even if nothing lands far away
+	_tilt_v += Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * k * 4.0   # broth sloshes hard
+
+
+func _hop(k: float, power := 1.0) -> void:
 	if k <= 0.02:
 		return
 	_shake = maxf(_shake, k)
 	for b in _items:
-		var up := _rng.randf_range(0.3, 1.0) * k * 32.0
-		var side := Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)) * k * 12.0
+		var up := _rng.randf_range(0.3, 1.0) * k * 32.0 * power
+		var side := Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)) * k * 12.0 * power
 		b.apply_central_impulse((Vector3.UP * up + side) * b.mass)
 		b.apply_torque_impulse(Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * k * b.mass * 4.0)
 	_tilt_v += Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * k * 2.0
@@ -512,7 +525,7 @@ func _measure() -> void:
 		if outside:
 			out += 1
 	var n := maxf(float(_items.size()), 1.0)
-	var d := moved / n * 0.7 + float(out) / n * 1.6 + float(_grains) / 70.0 * 0.25
+	var d := moved / n * 0.7 + float(out) / n * 1.6 + float(_grains) / 70.0 * 0.25 + _impact
 	if kind == "ramen":
 		d += (LEVEL_FULL - _level) / (LEVEL_FULL - LEVEL_MIN) * 0.5
 	damage = clampf(maxf(damage, d), 0.0, 1.0)

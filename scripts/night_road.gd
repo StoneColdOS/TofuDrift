@@ -29,6 +29,7 @@ var _post_layer: CanvasLayer
 var _env: Environment
 var _debug: DebugOverlay
 var _splat: FoodBurst
+var _hazards: Hazards
 var _prev_vel := Vector2.ZERO
 var _orders := 0
 var _flash_t := 0.0
@@ -158,6 +159,8 @@ func _autopilot() -> void:
 		car.place(Transform3D(Basis.looking_at(tangents[best], Vector3.UP), pts[best]))
 		return
 	var travel := atan2(-car.vel.x, -car.vel.y) if car.vel.length() > 3.0 else car.heading
+	if "--wild" in OS.get_cmdline_user_args():   # demo only: weave across the road to hit things
+		cross -= sin(Engine.get_physics_frames() / 60.0 * 1.1) * 5.4
 	var want_travel := path_h + atan(0.25 * cross)
 	var drift_angle := clampf(bend * 0.8, -0.45, 0.45) if absf(bend) > 0.22 else 0.0
 	var want_heading := want_travel + drift_angle + 1.5 * wrapf(want_travel - travel, -PI, PI)
@@ -708,6 +711,13 @@ func _hud() -> void:
 	layer.add_child(_splat)   # on top of the whole HUD
 	_debug = DebugOverlay.new()
 	layer.add_child(_debug)
+	_hazards = Hazards.new()
+	_hazards.road = self
+	_hazards.car = car
+	_hazards.food = _food
+	_hazards.cam = _cam
+	add_child(_hazards)
+	_hazards.build()
 	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution  L3 perf\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution  F3 perf"
 
 
