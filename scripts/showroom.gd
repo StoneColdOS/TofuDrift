@@ -3,8 +3,8 @@
 extends Node3D
 
 const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
-const MONKEY := preload("res://assets/monkey/courier.glb")   # rigged courier (1.95 m in the source file)
-const MONKEY_SCALE := 0.72                                   # ~1.4 m: a monkey, not a man
+const MONKEY := preload("res://assets/driver/civilian.glb")   # placeholder driver, rigged with idle (1.88 m)
+const MONKEY_SCALE := 0.75                                     # matches the driver in the car
 
 var _turntable: Node3D
 var _spin := 0.0

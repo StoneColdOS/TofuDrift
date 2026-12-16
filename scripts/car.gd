@@ -6,11 +6,11 @@ extends Node3D
 
 const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
 const WHEEL_RADIUS := 0.31
-const DRIVER := preload("res://assets/monkey/courier_seated.glb")
-const DRIVER_SCALE := 0.72
+const DRIVER := preload("res://assets/driver/civilian_seated.glb")   # placeholder driver (monkey: assets/monkey/)
+const DRIVER_SCALE := 0.75   # ~1.4 m: the hatch is a little small, so is everyone in it
 # Right-hand drive (an Initial D nod). Seat point in the car model's own space (+Z = front).
-const SEAT := Vector3(-0.36, 0.74, -0.12)
-const PELVIS_HEIGHT := 1.23   # pelvis height in the courier file, before scaling
+const SEAT := Vector3(-0.36, 0.62, -0.12)
+const PELVIS_HEIGHT := 0.92   # pelvis height in the driver file, before scaling (monkey: 1.23)
 
 @export var accel := 11.0
 @export var max_speed := 42.0          # m/s (~150 km/h)
@@ -156,19 +156,15 @@ func _seat_driver(model: Node3D) -> void:
 	d.position = SEAT - Vector3(0, PELVIS_HEIGHT * DRIVER_SCALE, 0)
 	model.add_child(d)
 	Psx.convert_tree(d)
-	# the cigarette ember: a tiny warm light glowing in the dark cab
+	# the cigarette ember (only if the driver smokes): a tiny warm light glowing in the dark cab
 	var cig := d.find_child("*igarette*", true, false) as Node3D
-	var ember := OmniLight3D.new()
-	ember.light_color = Color(1.0, 0.45, 0.15)
-	ember.light_energy = 1.4
-	ember.omni_range = 0.9
 	if cig:
+		var ember := OmniLight3D.new()
+		ember.light_color = Color(1.0, 0.45, 0.15)
+		ember.light_energy = 1.4
+		ember.omni_range = 0.9
 		cig.add_child(ember)
-	else:
-		ember.position = Vector3(0, 1.85, 0.25)
-		d.add_child(ember)
-	var glow := Psx.halo(Color(1.0, 0.5, 0.2), 0.12 / DRIVER_SCALE, 1.4)
-	ember.add_child(glow)
+		ember.add_child(Psx.halo(Color(1.0, 0.5, 0.2), 0.12 / DRIVER_SCALE, 1.4))
 	# dashboard instrument glow: soft cool light on his face from below the windshield
 	var dash := OmniLight3D.new()
 	dash.light_color = Color(0.45, 0.75, 1.0)

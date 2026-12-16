@@ -1,6 +1,8 @@
-"""Pose the courier in a driving position and export a static, rig-free mesh for the car.
+"""Pose a driver in a driving position and export a static, rig-free mesh for the car.
 
-python3 tools/export_courier_seated.py  -> assets/monkey/courier_seated.glb
+python3 tools/export_courier_seated.py  -> assets/monkey/courier_seated.glb   (the monkey)
+SRC=assets/driver/civilian.blend RIG="Civilian • rig" OUT=assets/driver/civilian_seated.glb \
+    python3 tools/export_courier_seated.py                                  (any rig with the same bone names)
 Thighs forward, shins down, both arms out to the wheel, slight recline. The pose is baked into the
 meshes (no skeleton in the export: cheap, and it never needs to move while driving).
 """
@@ -11,8 +13,11 @@ import bpy
 from mathutils import Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, "assets", "monkey", "courier.blend"), load_ui=False, use_scripts=False)
-arm = bpy.data.objects["Courier • pose rig"]
+SRC = os.environ.get("SRC", "assets/monkey/courier.blend")
+RIG = os.environ.get("RIG", "Courier • pose rig")
+OUT = os.environ.get("OUT", "assets/monkey/courier_seated.glb")
+bpy.ops.wm.open_mainfile(filepath=os.path.join(ROOT, SRC), load_ui=False, use_scripts=False)
+arm = bpy.data.objects[RIG]
 arm.animation_data_clear()
 pose = arm.pose
 
@@ -68,7 +73,7 @@ def is_pack(o):   # he takes the backpack off to drive
     return any(k in n.lower() for n in names for k in ("satchel", "backpack", "pack"))
 
 
-meshes = [o for o in bpy.data.objects if o.type == "MESH" and o not in skip and o.name != "Studio floor"
+meshes = [o for o in bpy.data.objects if o.type == "MESH" and o not in skip and o.name not in ("Studio floor", "Preview floor")
           and o.visible_get() and not is_pack(o)]
 baked = []
 print("baking", len(meshes), "meshes")
@@ -99,11 +104,17 @@ for name in ("Head • original concept sheet painted pixel texture", "Head • 
 bpy.ops.object.select_all(action="DESELECT")
 for o, _, _ in baked:
     o.select_set(True)
-bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT, "assets", "monkey", "courier_seated.glb"),
+bpy.ops.export_scene.gltf(filepath=os.path.join(ROOT, OUT),
                           use_selection=True, export_format="GLB", export_animations=False)
 
 # quick side-view check render
 cam = bpy.data.objects.get("Camera • left profile")
+if cam is None:   # any rig: a plain side camera from the left
+    cam = bpy.data.objects.new("side_cam", bpy.data.cameras.new("side_cam"))
+    bpy.context.scene.collection.objects.link(cam)
+    cam.location = (-4.0, -0.3, 1.0)
+    cam.rotation_euler = (1.5708, 0, -1.5708)
+    cam.data.lens = 50
 if cam:
     s = bpy.context.scene
     s.camera = cam
@@ -111,4 +122,4 @@ if cam:
     s.render.resolution_x, s.render.resolution_y = 480, 360
     s.render.filepath = "/tmp/seated_side.png"
     bpy.ops.render.render(write_still=True)
-print("exported courier_seated.glb")
+print("exported", OUT)
