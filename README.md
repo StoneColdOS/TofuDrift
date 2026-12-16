@@ -38,8 +38,8 @@ Open `project.godot` in **Godot 4.5+** and press F5. You start on a foggy 4 AM l
 | Action | Gamepad (Odin) | Keyboard |
 |---|---|---|
 | Gas / brake | RT / LT | W / S |
-| Steer (gentle) | Left stick | A / D |
-| Drift (swing the tail) | Right stick | J / L or arrows |
+| Steer (gentle) | Left stick | ← / → or A / D |
+| Drift (swing the tail) | Right stick | Z / X (or J / L) |
 | Reset car | Y | R |
 | Showroom ↔ road | Select | Tab |
 | Cycle resolution | R3 (click right stick) | F2 |

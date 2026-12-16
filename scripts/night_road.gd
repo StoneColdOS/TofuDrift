@@ -530,7 +530,7 @@ func _hud() -> void:
 		cell.size = Vector2(6, 10)
 		layer.add_child(cell)
 		_heat_cells.append(cell)
-	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: WASD  J/L drift  R reset  TAB showroom  F2 resolution"
+	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: arrows/WASD  Z/X drift  R reset  TAB showroom  F2 resolution"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

@@ -62,7 +62,7 @@ func _ready() -> void:
 	_hud = layer
 	var l := Label.new()
 	l.position = Vector2(8, 6)
-	l.text = "MIDNIGHT HATCHBACK\nRS / J L: spin    SELECT / TAB: drive"
+	l.text = "MIDNIGHT HATCHBACK\nRS / Z X: spin    SELECT / TAB: drive"
 	l.add_theme_font_size_override("font_size", 10)
 	layer.add_child(l)
 	Psx.add_post(self)
