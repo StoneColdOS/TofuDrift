@@ -693,7 +693,7 @@ func _hud() -> void:
 	_codec = Codec.new()
 	layer.add_child(_codec)
 	_food = FoodBox.new()
-	_food.position = Vector2(328, 126)
+	_food.position = Vector2(282, 104)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):
 			_food.kind = a.substr(7)

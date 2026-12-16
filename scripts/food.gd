@@ -6,8 +6,8 @@
 class_name FoodBox
 extends Control
 
-const W := 148.0
-const H := 110.0
+const W := 196.0
+const H := 146.0
 const STAGES := ["PERFECT", "FINE", "MESSY", "RUINED"]
 const STAGE_AT := [0.0, 0.2, 0.45, 0.75]
 const STAGE_COL := [Color(0.5, 1.0, 0.6), Color(0.95, 0.9, 0.45), Color(1.0, 0.6, 0.25), Color(1.0, 0.3, 0.3)]
@@ -75,7 +75,7 @@ func _ready() -> void:
 	_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(_view)
 	_label = Label.new()
-	_label.position = Vector2(0, H - 10)
+	_label.position = Vector2(0, 0)   # top: the controls hint lives along the bottom of the screen
 	_label.size = Vector2(W, 10)
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.add_theme_font_size_override("font_size", 8)
@@ -215,8 +215,8 @@ func new_order(what: String) -> void:
 		_broth.add_child(noodles)
 		noodles.transform = Transform3D(Basis.IDENTITY, Vector3(0, -LEVEL_FULL, 0))   # strands are modelled in bowl space
 	# a bit of room around the container so spills and flung pieces stay in the picture
-	_cam_home = Vector3(0, 40, 21) if kind == "bento" else Vector3(0, 46, 22)
-	_cam.fov = 34.0 if kind == "bento" else 38.0
+	_cam_home = Vector3(0, 40, 21) if kind == "bento" else Vector3(0, 44, 21)
+	_cam.fov = 30.0 if kind == "bento" else 32.0
 	_cam.position = _cam_home
 	_cam.look_at(Vector3(0, 2.5 if kind == "ramen" else 0.5, 0.8))
 	_label.text = ("BENTO" if kind == "bento" else "RAMEN") + "  " + STAGES[0]
@@ -384,7 +384,7 @@ func _settle_drops() -> void:
 ## (clear of the label strip at the bottom), so spills never get cut off by the inset's edge.
 func _in_frame(p: Vector3, r: float) -> Vector3:
 	var size := Vector2(_vp.size)
-	var safe := Rect2(size * Vector2(0.04, 0.04), size * Vector2(0.92, 0.80))
+	var safe := Rect2(size * Vector2(0.04, 0.12), size * Vector2(0.92, 0.84))   # clear of the label strip at the top
 	var min_r := 10.2 + r * 0.5 if kind == "ramen" else 0.0   # stay clear of the bowl's foot
 	var a0 := atan2(p.z, p.x)
 	var r0 := maxf(Vector2(p.x, p.z).length(), min_r)
