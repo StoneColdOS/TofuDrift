@@ -24,7 +24,9 @@ var _flicker_halo: MeshInstance3D
 var _flicker_t := 0.0
 var _post: ShaderMaterial
 var _codec: Codec
-var _heat_cells: Array[ColorRect] = []
+var _food: FoodBox
+var _prev_vel := Vector2.ZERO
+var _orders := 0
 var _flash_t := 0.0
 var _story_t := 0.0
 var _said := {}
@@ -47,13 +49,62 @@ func _ready() -> void:
 	_spawn_car()
 	_hud()
 	_post = Psx.add_post(self)
-	car.heat_maxed.connect(_on_heat_maxed)
 
 
-func _physics_process(_dt: float) -> void:
+func _physics_process(dt: float) -> void:
+	_feed_food(dt)
 	if not "--autopilot" in OS.get_cmdline_user_args():
 		return
 	_autopilot()
+
+
+## The order in the passenger footwell feels what the car does.
+func _feed_food(dt: float) -> void:
+	if Input.is_action_just_pressed("reset"):
+		_next_order()
+	var a := (car.vel - _prev_vel) / dt
+	_prev_vel = car.vel
+	if a.length() > 80.0:   # teleport (reset / respawn), not a real hit
+		a = Vector2.ZERO
+	var fwd := Vector2(-sin(car.heading), -cos(car.heading))
+	var right := Vector2(cos(car.heading), -sin(car.heading))
+	_food.feed(Vector2(a.dot(right), a.dot(fwd)), dt)
+	# off the tarmac: gravel rumble shakes it up
+	var best := _nearest(car.position)
+	var cross := absf((car.position - pts[best]).dot(_right(best)))
+	if cross > ROAD_WIDTH * 0.5 + 0.3 and absf(car.speed) > 6.0:
+		_food.bump(dt * 0.06)
+		_cam.shake(0.15)
+
+
+func _nearest(p: Vector3) -> int:
+	var best := 0
+	var bd := INF
+	for i in SAMPLES:
+		var d := p.distance_squared_to(pts[i])
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## Placeholder for real deliveries: orders alternate bento / ramen. R (reset) starts a new one.
+func _next_order() -> void:
+	_orders += 1
+	_food.new_order("ramen" if _orders % 2 == 1 else "bento")
+
+
+func _on_food_stage(stage: int) -> void:
+	match stage:
+		1:
+			_say_once("food1", "monkey", "...Something just rolled over back there.")
+		2:
+			if _food.kind == "ramen":
+				_say_once("food2r", "general", "Courier. Is that soup on my upholstery?")
+			else:
+				_say_once("food2b", "general", "Courier. That box is rattling. Ease up.")
+		3:
+			_say_once("food3", "captain", "That's not dinner anymore. That's modern art.")
 
 
 ## Demo driver used for captures (`-- --autopilot`). It uses the same inputs a player would:
@@ -99,7 +150,7 @@ func _process(dt: float) -> void:
 		get_tree().change_scene_to_file("res://scenes/showroom.tscn")
 		return
 	_flicker(dt)
-	_update_heat(dt)
+	_update_grade(dt)
 	_radio(dt)
 	_clock_minutes += dt * 0.5   # one in-game minute every two seconds
 	var hm := int(_clock_minutes)
@@ -338,17 +389,11 @@ func _shops() -> void:
 
 # ---------------------------------------------------------------- heat, flash, radio
 
-func _on_heat_maxed() -> void:
-	# The wireframe flash is kept for story moments (e.g. the Old Tunnel): set _flash_t = 0.75 to fire it.
-	_say_once("heatmax", "captain", "Tires are SCREAMING. Love it!")
+# The wireframe flash is kept for story moments (e.g. the Old Tunnel): set _flash_t = 0.75 to fire it.
 
-
-func _update_heat(dt: float) -> void:
+## The warm colour shift while drifting hard stays as pure feel (no gauge any more).
+func _update_grade(dt: float) -> void:
 	_post.set_shader_parameter("heat", car.heat)
-	var lit := int(round(car.heat * _heat_cells.size()))
-	for k in _heat_cells.size():
-		var on := k < lit
-		_heat_cells[k].color = Color(1.0, 0.35 + 0.06 * k, 0.15) if on else Color(0.15, 0.12, 0.12, 0.7)
 	var flash := 0.0
 	if _flash_t > 0.0:
 		_flash_t -= dt
@@ -524,15 +569,16 @@ func _hud() -> void:
 	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.85, 0.85, 0.9))
 	_codec = Codec.new()
 	layer.add_child(_codec)
-	var heat_label := _label(layer, Vector2(392, 236), 8, Color(1.0, 0.6, 0.3))
-	heat_label.text = "HEAT"
-	for k in 10:
-		var cell := ColorRect.new()
-		cell.position = Vector2(392 + k * 8, 248)
-		cell.size = Vector2(6, 10)
-		layer.add_child(cell)
-		_heat_cells.append(cell)
-	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: arrows/WASD  Z/X drift  R reset  TAB showroom  F2 resolution"
+	_food = FoodBox.new()
+	_food.position = Vector2(396, 170)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--food="):
+			_food.kind = a.substr(7)
+		if a == "--food-fast":
+			_food.rate = 6.0
+	layer.add_child(_food)
+	_food.stage_changed.connect(_on_food_stage)
+	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:
