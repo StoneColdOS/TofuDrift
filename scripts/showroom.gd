@@ -3,7 +3,8 @@
 extends Node3D
 
 const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
-const MONKEY := preload("res://assets/monkey/monkey.glb")
+const MONKEY := preload("res://assets/monkey/courier.glb")   # rigged courier (1.95 m in the source file)
+const MONKEY_SCALE := 0.72                                   # ~1.4 m: a monkey, not a man
 
 var _turntable: Node3D
 var _spin := 0.0
@@ -39,10 +40,16 @@ func _ready() -> void:
 	_turntable.add_child(model)
 	Psx.convert_tree(model)
 	var monkey := MONKEY.instantiate() as Node3D   # the driver, standing by his car
-	monkey.position = Vector3(1.65, 0.0, 1.25)
-	monkey.rotation.y = 0.54
+	monkey.position = Vector3(1.7, 0.0, 1.3)
+	monkey.rotation.y = 0.54   # faces +Z like the car, angled toward the camera
+	monkey.scale = Vector3.ONE * MONKEY_SCALE
 	_turntable.add_child(monkey)
 	Psx.convert_tree(monkey)
+	var anim := monkey.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if anim and anim.get_animation_list().size() > 0:
+		var idle := anim.get_animation_list()[0]
+		anim.get_animation(idle).loop_mode = Animation.LOOP_LINEAR
+		anim.play(idle)
 
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-50, 35, 0)

@@ -51,6 +51,8 @@ static func from_base(b: BaseMaterial3D) -> ShaderMaterial:
 	if b.emission_enabled:
 		m.set_shader_parameter("emission", b.emission)
 		m.set_shader_parameter("emission_energy", b.emission_energy_multiplier)
+		if b.emission_texture:   # textured glow (e.g. a cigarette ember): use the surface colour
+			m.set_shader_parameter("emission_from_tex", true)
 	# Make the car's lamps actually glow at night.
 	var n := b.resource_name.to_lower()
 	var lamp := 0.0
