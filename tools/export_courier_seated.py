@@ -48,6 +48,10 @@ for name, target in TARGETS:
                 pb.rotation_euler = (cx + i * step, 0.0, cz + k * step)
                 bpy.context.view_layer.update()
                 err = direction(pb).angle(target)
+                # small penalty for big rotations: the direction alone can't tell a
+                # plain bend from one that also spins the bone 180 deg (that turned his head backwards)
+                x, _, z = pb.rotation_euler
+                err += 0.05 * (abs(x) + abs(z))
                 if err < best_err:
                     best, best_err = tuple(pb.rotation_euler), err
     pb.rotation_euler = best
