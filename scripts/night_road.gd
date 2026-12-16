@@ -30,6 +30,7 @@ var _env: Environment
 var _debug: DebugOverlay
 var _splat: FoodBurst
 var _hazards: Hazards
+var _delivery: Delivery
 var _prev_vel := Vector2.ZERO
 var _orders := 0
 var _flash_t := 0.0
@@ -73,8 +74,6 @@ func _feed_food(dt: float) -> void:
 		_wire_debug()
 	if not _food.visible:
 		return
-	if Input.is_action_just_pressed("reset"):
-		_next_order()
 	var a := (car.vel - _prev_vel) / dt
 	_prev_vel = car.vel
 	if a.length() > 80.0:   # teleport (reset / respawn), not a real hit
@@ -160,6 +159,10 @@ func _autopilot() -> void:
 		car.place(Transform3D(Basis.looking_at(tangents[best], Vector3.UP), pts[best]))
 		return
 	var travel := atan2(-car.vel.x, -car.vel.y) if car.vel.length() > 3.0 else car.heading
+	if _delivery and not "--wild" in OS.get_cmdline_user_args():
+		var dist := _delivery.distance_ahead()
+		if dist < 35.0:   # demo: ease over toward the ring on the lamp side
+			cross += (ROAD_WIDTH * 0.5 + 0.6) * clampf(1.6 * (1.0 - dist / 35.0), 0.0, 1.3)
 	if "--wild" in OS.get_cmdline_user_args():   # demo only: weave across the road to hit things
 		cross -= sin(Engine.get_physics_frames() / 60.0 * 1.1) * 5.4
 	var want_travel := path_h + atan(0.25 * cross)
@@ -173,10 +176,17 @@ func _autopilot() -> void:
 	if drift_angle != 0.0:
 		drift = clampf(drift + signf(drift_angle) * 0.45, -1.0, 1.0)   # keep the tail loose
 	var target_speed := lerpf(28.0, 14.0, clampf(absf(bend) / 0.8, 0.0, 1.0))
+	if _delivery and not "--wild" in OS.get_cmdline_user_args():   # demo: pull up on the delivery ring
+		var dist := _delivery.distance_ahead()
+		if dist < 70.0:
+			target_speed = minf(target_speed, maxf(dist * 0.3, 1.2))
 	car.ai_steer = steer
 	car.ai_drift = drift
 	car.ai_throttle = 1.0 if car.speed < target_speed else 0.0
 	car.ai_brake = clampf((car.speed - target_speed - 3.0) / 6.0, 0.0, 1.0)
+	if _delivery and not "--wild" in OS.get_cmdline_user_args() and _delivery.target_distance() < 2.5:
+		car.ai_throttle = 0.0   # demo: on the ring, stop and wait for the handoff
+		car.ai_brake = 1.0
 	car.ai = true
 
 
@@ -659,6 +669,12 @@ func _trees() -> void:
 			continue
 		if p.distance_to(_shop_xf.origin) < 9.0:   # no trees through the tofu shop
 			continue
+		var in_house := false
+		for h in Delivery.HOUSES:   # ...or the customers' houses
+			if p.distance_to(pts[h[0]] - _right(h[0]) * (ROAD_WIDTH * 0.5 + 6.5)) < 8.0:
+				in_house = true
+		if in_house:
+			continue
 		var sc := rng.randf_range(0.7, 1.8)
 		spots.append(Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 3.4 * sc))
 	var mm := MultiMesh.new()
@@ -760,7 +776,18 @@ func _hud() -> void:
 	add_child(_hazards)
 	_hazards.build()
 	_hazards.add_box(_shop_xf, Vector2(5.0, SHOP_DEPTH * 0.5))   # don't drive into the shop
-	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution  L3 perf\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution  F3 perf"
+	_delivery = Delivery.new()
+	_delivery.road = self
+	_delivery.car = car
+	_delivery.food = _food
+	_delivery.codec = _codec
+	_delivery.hazards = _hazards
+	add_child(_delivery)
+	_delivery.build(layer)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--food="):   # demo captures: start already carrying this order
+			_delivery.start_carrying(a.substr(7))
+	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution  L3 perf\nkeys: arrows/WASD  Z/X drift  R reset  TAB showroom  F2 resolution  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

@@ -136,9 +136,25 @@ func _stage_world() -> void:
 	_space = _vp.find_world_3d().space
 
 
+## Nothing in the car (between orders): the corner is empty.
+func clear() -> void:
+	if _root:
+		_root.queue_free()
+		_root = null
+	_items.clear()
+	_drops.clear()
+	_broth = null
+	_container = null
+	damage = 0.0
+	stage = 0
+	visible = false
+
+
 ## Fresh order: throws away the old one and packs a new one neatly.
 func new_order(what: String) -> void:
 	kind = what
+	visible = true
+	process_mode = Node.PROCESS_MODE_INHERIT
 	damage = 0.0
 	stage = 0
 	_level = LEVEL_FULL
