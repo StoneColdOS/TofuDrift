@@ -216,6 +216,9 @@ func _ground() -> void:
 	mi.mesh = mesh
 	var gm := Psx.mat(Color.WHITE, tex, Vector2(140, 140), 1.0)
 	gm.set_shader_parameter("grid_size", 8.0)
+	# No PS1 vertex snap on the ground: it's one huge 4-corner quad, and snapping its far-off
+	# corners warped it up over the road ("disappearing street").
+	gm.set_shader_parameter("snap", false)
 	mi.material_override = gm
 	add_child(mi)
 
@@ -250,10 +253,10 @@ func _road() -> void:
 			var v0 := dist / 8.0
 			var v1 := (dist + seg) / 8.0
 			dist += seg
-			var al := pts[a] - _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
-			var ar := pts[a] + _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
-			var bl := pts[b] - _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
-			var br := pts[b] + _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.02
+			var al := pts[a] - _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
+			var ar := pts[a] + _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
+			var bl := pts[b] - _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
+			var br := pts[b] + _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
 			for v in [[al, Vector2(0, v0)], [bl, Vector2(0, v1)], [ar, Vector2(1, v0)],
 					[ar, Vector2(1, v0)], [bl, Vector2(0, v1)], [br, Vector2(1, v1)]]:
 				st.set_normal(Vector3.UP)
