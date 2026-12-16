@@ -221,13 +221,13 @@ func _environment() -> void:
 	env.fog_light_color = Color(0.07, 0.08, 0.16)
 	env.fog_density = 0.018
 	env.glow_enabled = true
-	env.glow_intensity = 1.1
-	env.glow_strength = 1.15
-	env.glow_bloom = 0.06
-	env.glow_hdr_threshold = 0.8
+	env.glow_intensity = 0.75     # handheld pass: tighter and gentler (was 1.1 / 1.15 / bloom 0.06)
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	for lvl in 7:
-		env.set_glow_level(lvl, 1.0 if lvl >= 1 and lvl <= 5 else 0.0)
+		env.set_glow_level(lvl, [0.0, 1.0, 0.6, 0.25, 0.0, 0.0, 0.0][lvl])   # small halos only, no wide haze
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -457,7 +457,7 @@ func _lamps() -> void:
 		head.material_override = head_m
 		head.position = Vector3(0, 6.42, -2.0)
 		g.add_child(head)
-		var h := Psx.halo(Color(1.0, 0.72, 0.4), 4.0, 1.1)
+		var h := Psx.halo(Color(1.0, 0.72, 0.4), 2.2, 0.8)
 		h.position = Vector3(0, 6.25, -2.0)
 		g.add_child(h)
 		var beam := Psx.cone(Color(1.0, 0.72, 0.42), 6.2, 2.6)
@@ -490,7 +490,7 @@ func _shops() -> void:
 		g.add_child(_box(Vector3(4.0, 0.75, 0.14), Vector3(0, 3.6, -3.08), Psx.mat(Color(0.06, 0.03, 0.07))))
 		for x in [-1.3, -0.45, 0.4, 1.25]:
 			g.add_child(_box(Vector3(0.5, 0.42, 0.16), Vector3(x, 3.6, -3.1), sign_m))
-		var sh := Psx.halo(col, 8.5, 0.9)
+		var sh := Psx.halo(col, 4.5, 0.6)
 		sh.position = Vector3(0, 3.6, -3.5)
 		g.add_child(sh)
 		if k == 1:
@@ -498,7 +498,7 @@ func _shops() -> void:
 			_flicker_halo = sh
 		g.add_child(_box(Vector3(3.0, 1.8, 0.08), Vector3(-2.2, 1.3, -3.04), Psx.glow(Color(0.35, 0.25, 0.1), 0.6)))
 		g.add_child(_box(Vector3(0.8, 1.7, 0.7), Vector3(3.2, 0.85, -3.45), Psx.glow(Color(0.85, 0.92, 1.0), 1.4)))
-		var vh := Psx.halo(Color(0.75, 0.85, 1.0), 1.8, 0.45)
+		var vh := Psx.halo(Color(0.75, 0.85, 1.0), 1.2, 0.35)
 		vh.position = Vector3(3.2, 0.95, -3.95)
 		g.add_child(vh)
 		var light := OmniLight3D.new()
@@ -625,7 +625,7 @@ func _tofu_shop() -> void:
 			l.light_color = Color(1.0, 0.72, 0.4)
 			l.light_energy = 3.5
 			l.omni_range = 7.0
-			m.add_child(Psx.halo(Color(1.0, 0.7, 0.35), 1.2, 1.2))
+			m.add_child(Psx.halo(Color(1.0, 0.7, 0.35), 0.8, 0.8))
 		elif n.begins_with("light_vending"):
 			l.light_color = Color(0.8, 0.9, 1.0)
 			l.light_energy = 1.3

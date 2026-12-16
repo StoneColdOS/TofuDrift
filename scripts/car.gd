@@ -65,7 +65,7 @@ func _ready() -> void:
 		head.light_color = Color(1.0, 0.93, 0.78)
 		_visual.add_child(head)
 	for side in [-1.0, 1.0]:
-		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.9, 1.0)
+		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.45, 0.7)
 		th.position = Vector3(side * 0.6, 0.66, 2.0)
 		_visual.add_child(th)
 	var tail := OmniLight3D.new()

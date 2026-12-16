@@ -11,7 +11,9 @@ extends Node3D
 const CAR_HALF := Vector2(0.88, 1.95)   # car footprint half-size: x across, y along
 const CONE_SPOTS := [[38, 6], [182, 7], [292, 6]]          # [first sample, how many]: road works
 const ROCK_SPOTS := [[92, -2.6, 1.0], [117, -1.9, 0.8], [300, -2.9, 1.2], [306, -1.6, 0.7]]   # sample, cross, size
-const POTHOLES := [[18, 0.6], [63, -1.4], [128, 1.8], [146, -0.3], [212, -2.0], [233, 1.1], [262, 0.2], [344, -1.0], [382, 1.6]]
+## Potholes are off: too hard to see at night, so they felt unfair. Only clearly visible things hurt.
+## (Format: [sample, cross]. Bring back with a bright marker if wanted.)
+const POTHOLES := []
 
 var road                  # NightRoad (untyped: we read its own members): pts, tangents, _right(), ROAD_WIDTH, WALL_STRETCHES
 var car: Car

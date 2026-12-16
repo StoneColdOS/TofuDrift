@@ -115,7 +115,7 @@ static func halo(color: Color, size: float, strength := 1.0) -> MeshInstance3D:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))
 		g.set_color(1, Color(1, 1, 1, 0))
-		g.add_point(0.25, Color(1, 1, 1, 0.45))
+		g.add_point(0.18, Color(1, 1, 1, 0.35))   # tighter core, faster falloff: less fuzz
 		_halo_tex = GradientTexture2D.new()
 		_halo_tex.gradient = g
 		_halo_tex.fill = GradientTexture2D.FILL_RADIAL

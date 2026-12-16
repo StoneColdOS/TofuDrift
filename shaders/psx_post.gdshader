@@ -2,9 +2,9 @@
 shader_type canvas_item;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_nearest;
-uniform float levels = 32.0;
-uniform float dither_strength = 1.0;
-uniform float vignette = 0.35;
+uniform float levels = 48.0;          // colour steps per channel (was 32: too steppy on the handheld)
+uniform float dither_strength = 0.45; // ordered dither (was 1.0: the grid pattern read as noise)
+uniform float vignette = 0.25;
 // 0..1 from the Heat meter: pushes toward the green-gold 'speed' grade.
 uniform float heat = 0.0;
 

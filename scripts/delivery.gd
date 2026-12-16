@@ -99,7 +99,7 @@ func _place_house(i: int, model: Array, family: String) -> void:
 			l.light_energy = 2.2
 			l.omni_range = 6.0
 			l.position = Vector3(0, -0.3, 0.6)
-			m.add_child(Psx.halo(Color(1.0, 0.75, 0.45), 0.7, 1.0))
+			m.add_child(Psx.halo(Color(1.0, 0.75, 0.45), 0.5, 0.7))
 		else:
 			l.light_color = Color(1.0, 0.75, 0.45)
 			l.light_energy = 1.2
