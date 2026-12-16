@@ -330,7 +330,7 @@ func _spill_drop(dir: Vector3) -> void:
 	sm.radial_segments = 6
 	sm.rings = 3
 	mi.mesh = sm
-	mi.material_override = Psx.mat(Color(0.82, 0.5, 0.2), null, Vector2.ONE, 0.15)
+	mi.material_override = Psx.mat(Color(0.8, 0.66, 0.48), null, Vector2.ONE, 0.15)
 	b.add_child(mi)
 	var cs := CollisionShape3D.new()
 	var sh := SphereShape3D.new()
@@ -362,7 +362,7 @@ func _settle_drops() -> void:
 				cm.height = 0.05
 				cm.radial_segments = 10
 				p.mesh = cm
-				p.material_override = Psx.mat(Color(0.7, 0.42, 0.16), null, Vector2.ONE, 0.1)
+				p.material_override = Psx.mat(Color(0.7, 0.57, 0.4), null, Vector2.ONE, 0.1)
 				p.position = Vector3(b.global_position.x, 0.03, b.global_position.z)
 				p.scale = Vector3(_rng.randf_range(1.0, 1.8), 1, 1)
 				p.rotation.y = _rng.randf() * TAU
