@@ -40,6 +40,8 @@ func _ready() -> void:
 	_build_curve()
 	_ground()
 	_road()
+	_shoulders()
+	_walls()
 	_guardrail()
 	_lamps()
 	_shops()
@@ -208,13 +210,22 @@ func _right(i: int) -> Vector3:
 	return Vector3(-t.z, 0.0, t.x)
 
 
+const TEX_ROAD := preload("res://assets/env/road.png")
+const TEX_GRASS := preload("res://assets/env/grass.png")
+const TEX_GRAVEL := preload("res://assets/env/gravel.png")
+const TEX_RAIL := preload("res://assets/env/guardrail.png")
+const TEX_CONCRETE := preload("res://assets/env/concrete.png")
+const TEX_BARK := preload("res://assets/env/bark.png")
+const TEX_FOLIAGE := preload("res://assets/env/foliage.png")
+const WALL_STRETCHES := [[70, 130], [270, 320]]   # sample ranges with a retaining wall on the lamp side
+
+
 func _ground() -> void:
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(700, 700)
-	var tex := Psx.noise_tex(32, Color(0.07, 0.1, 0.08), 0.03, 1)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var gm := Psx.mat(Color.WHITE, tex, Vector2(140, 140), 1.0)
+	var gm := Psx.mat(Color(0.75, 0.8, 0.75), TEX_GRASS, Vector2(175, 175), 1.0)   # ~4 m tiles
 	gm.set_shader_parameter("grid_size", 8.0)
 	# No PS1 vertex snap on the ground: it's one huge 4-corner quad, and snapping its far-off
 	# corners warped it up over the road ("disappearing street").
@@ -240,7 +251,7 @@ func _road_texture() -> ImageTexture:
 
 
 func _road() -> void:
-	var m := Psx.mat(Color.WHITE, _road_texture(), Vector2.ONE, 0.55)
+	var m := Psx.mat(Color.WHITE, TEX_ROAD, Vector2.ONE, 0.55)
 	m.set_shader_parameter("grid_size", 3.0)
 	var dist := 0.0
 	for s in range(0, SAMPLES, SEGMENT):
@@ -250,8 +261,8 @@ func _road() -> void:
 			var a := i % SAMPLES
 			var b := (i + 1) % SAMPLES
 			var seg := pts[a].distance_to(pts[b])
-			var v0 := dist / 8.0
-			var v1 := (dist + seg) / 8.0
+			var v0 := dist / 10.0
+			var v1 := (dist + seg) / 10.0
 			dist += seg
 			var al := pts[a] - _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
 			var ar := pts[a] + _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
@@ -268,8 +279,66 @@ func _road() -> void:
 		add_child(mi)
 
 
+## Gravel strips between the tarmac edge and the grass, both sides.
+func _shoulders() -> void:
+	var m := Psx.mat(Color(0.8, 0.8, 0.8), TEX_GRAVEL, Vector2.ONE, 1.0)
+	var w := 2.4
+	for s in range(0, SAMPLES, SEGMENT):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(s, s + SEGMENT):
+			var a := i % SAMPLES
+			var b := (i + 1) % SAMPLES
+			for sd: float in [-1.0, 1.0]:
+				var in_a := pts[a] + _right(a) * sd * ROAD_WIDTH * 0.5 + Vector3.UP * 0.03
+				var in_b := pts[b] + _right(b) * sd * ROAD_WIDTH * 0.5 + Vector3.UP * 0.03
+				var out_a := in_a + _right(a) * sd * w
+				var out_b := in_b + _right(b) * sd * w
+				var v0 := float(i) * 2.0 / 2.4
+				var v1 := float(i + 1) * 2.0 / 2.4
+				var quad := [[in_a, Vector2(0, v0)], [in_b, Vector2(0, v1)], [out_a, Vector2(1, v0)],
+						[out_a, Vector2(1, v0)], [in_b, Vector2(0, v1)], [out_b, Vector2(1, v1)]]
+				if sd < 0.0:
+					quad = [quad[0], quad[2], quad[1], quad[3], quad[5], quad[4]]   # keep faces pointing up
+				for v in quad:
+					st.set_normal(Vector3.UP)
+					st.set_uv(v[1])
+					st.add_vertex(v[0])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = m
+		add_child(mi)
+
+
+## Mossy concrete retaining walls on the lamp side for a couple of stretches: mountain-pass feel.
+func _walls() -> void:
+	var m := Psx.mat(Color(0.85, 0.85, 0.85), TEX_CONCRETE, Vector2.ONE, 0.9)
+	var off := ROAD_WIDTH * 0.5 + 2.6
+	var h := 3.6
+	for rng_pair in WALL_STRETCHES:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(rng_pair[0], rng_pair[1]):
+			var a := i % SAMPLES
+			var b := (i + 1) % SAMPLES
+			var pa := pts[a] - _right(a) * off
+			var pb := pts[b] - _right(b) * off
+			var n := _right(a)   # faces the road
+			var u0 := float(i) * 2.0 / h
+			var u1 := float(i + 1) * 2.0 / h
+			for v in [[pa, Vector2(u0, 1)], [pa + Vector3.UP * h, Vector2(u0, 0)], [pb, Vector2(u1, 1)],
+					[pb, Vector2(u1, 1)], [pa + Vector3.UP * h, Vector2(u0, 0)], [pb + Vector3.UP * h, Vector2(u1, 0)]]:
+				st.set_normal(n)
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = m
+		add_child(mi)
+
+
 func _guardrail() -> void:
-	var rail := Psx.mat(Color(0.62, 0.65, 0.7), null, Vector2.ONE, 0.35)
+	var rail := Psx.mat(Color.WHITE, TEX_RAIL, Vector2.ONE, 0.35)
 	var off := ROAD_WIDTH * 0.5 + 0.9
 	for s in range(0, SAMPLES, SEGMENT):
 		var st := SurfaceTool.new()
@@ -280,10 +349,14 @@ func _guardrail() -> void:
 			var pa := pts[a] + _right(a) * off
 			var pb := pts[b] + _right(b) * off
 			var n := -_right(a)
-			for v in [pa + Vector3.UP * 0.45, pb + Vector3.UP * 0.45, pa + Vector3.UP * 0.75,
-					pa + Vector3.UP * 0.75, pb + Vector3.UP * 0.45, pb + Vector3.UP * 0.75]:
+			var u0 := float(i) * 2.0 / 1.2   # samples are ~2 m apart; one rail tile per 1.2 m
+			var u1 := float(i + 1) * 2.0 / 1.2
+			for v in [[pa + Vector3.UP * 0.45, Vector2(u0, 1)], [pb + Vector3.UP * 0.45, Vector2(u1, 1)],
+					[pa + Vector3.UP * 0.75, Vector2(u0, 0)], [pa + Vector3.UP * 0.75, Vector2(u0, 0)],
+					[pb + Vector3.UP * 0.45, Vector2(u1, 1)], [pb + Vector3.UP * 0.75, Vector2(u1, 0)]]:
 				st.set_normal(n)
-				st.add_vertex(v)
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
 		mi.material_override = rail
@@ -492,7 +565,14 @@ func _trees() -> void:
 	cone.height = 5.0
 	cone.radial_segments = 5
 	cone.rings = 1
-	cone.material = Psx.mat(Color(0.08, 0.17, 0.14))
+	cone.material = Psx.mat(Color(0.55, 0.65, 0.6), TEX_FOLIAGE, Vector2(3, 2), 1.0)
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.18
+	trunk.bottom_radius = 0.26
+	trunk.height = 1.4
+	trunk.radial_segments = 5
+	trunk.rings = 1
+	trunk.material = Psx.mat(Color(0.7, 0.7, 0.7), TEX_BARK, Vector2(2, 1), 1.0)
 	var spots: Array[Transform3D] = []
 	var tries := 0
 	while spots.size() < 520 and tries < 6000:
@@ -506,7 +586,7 @@ func _trees() -> void:
 		if near < 13.0 * 13.0:
 			continue
 		var sc := rng.randf_range(0.7, 1.8)
-		spots.append(Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 2.5 * sc))
+		spots.append(Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 3.4 * sc))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = cone
@@ -516,6 +596,16 @@ func _trees() -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	add_child(mmi)
+	# trunks under the cones
+	var tm := MultiMesh.new()
+	tm.transform_format = MultiMesh.TRANSFORM_3D
+	tm.mesh = trunk
+	tm.instance_count = spots.size()
+	for k in spots.size():
+		tm.set_instance_transform(k, spots[k] * Transform3D(Basis(), Vector3(0, -3.1, 0)))
+	var tmi := MultiMeshInstance3D.new()
+	tmi.multimesh = tm
+	add_child(tmi)
 
 
 func _giants() -> void:
