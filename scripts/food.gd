@@ -342,7 +342,7 @@ func _spill_drop(dir: Vector3) -> void:
 	var a := atan2(dir.z, dir.x) + _rng.randf_range(-0.5, 0.5)
 	var out := Vector3(cos(a), 0, sin(a))
 	b.global_position = out * 9.0 + Vector3(0, 7.4, 0)
-	b.linear_velocity = out * _rng.randf_range(15, 35) + Vector3.UP * _rng.randf_range(5, 20)
+	b.linear_velocity = out * _rng.randf_range(8, 20) + Vector3.UP * _rng.randf_range(5, 15)
 	_drops.append(b)
 
 
@@ -356,20 +356,47 @@ func _settle_drops() -> void:
 			if _puddles < 40:
 				var p := MeshInstance3D.new()
 				var cm := CylinderMesh.new()
-				var r := _rng.randf_range(0.6, 1.4)
+				var r := _rng.randf_range(0.8, 1.7)
 				cm.top_radius = r
 				cm.bottom_radius = r
 				cm.height = 0.05
 				cm.radial_segments = 10
 				p.mesh = cm
 				p.material_override = Psx.mat(Color(0.7, 0.57, 0.4), null, Vector2.ONE, 0.1)
-				p.position = Vector3(b.global_position.x, 0.03, b.global_position.z)
+				p.position = _in_frame(Vector3(b.global_position.x, 0.03, b.global_position.z), r * 1.8)
 				p.scale = Vector3(_rng.randf_range(1.0, 1.8), 1, 1)
 				p.rotation.y = _rng.randf() * TAU
 				_root.add_child(p)
 				_puddles += 1
 			_drops.erase(b)
 			b.queue_free()
+
+
+## Slide a floor point toward the container until a circle of radius r around it is on screen
+## (clear of the label strip at the bottom), so spills never get cut off by the inset's edge.
+func _in_frame(p: Vector3, r: float) -> Vector3:
+	var size := Vector2(_vp.size)
+	var safe := Rect2(size * Vector2(0.04, 0.04), size * Vector2(0.92, 0.80))
+	var min_r := 10.2 + r * 0.5 if kind == "ramen" else 0.0   # stay clear of the bowl's foot
+	var a0 := atan2(p.z, p.x)
+	var r0 := maxf(Vector2(p.x, p.z).length(), min_r)
+	# try the landing spot, then pull it in, then swing it round the bowl (the sides have room)
+	for step in 13:
+		var a := a0 + (step + 1) / 2 * 0.25 * (1.0 if step % 2 == 0 else -1.0)
+		var rr := r0
+		while rr >= min_r:
+			var q := Vector3(cos(a) * rr, p.y, sin(a) * rr)
+			if _fits(q, r, safe):
+				return q
+			rr *= 0.9
+	return p
+
+
+func _fits(q: Vector3, r: float, safe: Rect2) -> bool:
+	for off in [Vector3(r, 0, 0), Vector3(-r, 0, 0), Vector3(0, 0, r), Vector3(0, 0, -r)]:
+		if not safe.has_point(_cam.unproject_position(q + off)):
+			return false
+	return true
 
 
 func _rice_grains(n: int) -> void:
