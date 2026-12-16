@@ -6,8 +6,8 @@
 class_name FoodBox
 extends Control
 
-const W := 112.0
-const H := 86.0
+const W := 148.0
+const H := 110.0
 const STAGES := ["PERFECT", "FINE", "MESSY", "RUINED"]
 const STAGE_AT := [0.0, 0.2, 0.45, 0.75]
 const STAGE_COL := [Color(0.5, 1.0, 0.6), Color(0.95, 0.9, 0.45), Color(1.0, 0.6, 0.25), Color(1.0, 0.3, 0.3)]
@@ -55,6 +55,7 @@ var _label: Label
 var _rng := RandomNumberGenerator.new()
 var _space: RID
 var _burst_done := false
+var _noodle_meshes: Array = []
 var _settle := 0.0              # seconds left before damage counts (food settling in its box)
 
 
@@ -146,6 +147,7 @@ func new_order(what: String) -> void:
 	_puddles = 0
 	_drops.clear()
 	_burst_done = false
+	_noodle_meshes.clear()
 	_items.clear()
 	_home.clear()
 	_broth = null
@@ -212,7 +214,9 @@ func new_order(what: String) -> void:
 		noodles.get_parent().remove_child(noodles)
 		_broth.add_child(noodles)
 		noodles.transform = Transform3D(Basis.IDENTITY, Vector3(0, -LEVEL_FULL, 0))   # strands are modelled in bowl space
-	_cam_home = Vector3(0, 36, 18) if kind == "bento" else Vector3(0, 40, 18)
+	# a bit of room around the container so spills and flung pieces stay in the picture
+	_cam_home = Vector3(0, 40, 21) if kind == "bento" else Vector3(0, 46, 22)
+	_cam.fov = 34.0 if kind == "bento" else 38.0
 	_cam.position = _cam_home
 	_cam.look_at(Vector3(0, 2.5 if kind == "ramen" else 0.5, 0.8))
 	_label.text = ("BENTO" if kind == "bento" else "RAMEN") + "  " + STAGES[0]
@@ -423,6 +427,15 @@ func _burst() -> void:
 	burst.emit(kind)
 
 
+## The real food pieces (their mesh nodes) for the full-screen blowup to copy.
+func burst_pieces() -> Array:
+	var out: Array = []
+	for b in _items:
+		if is_instance_valid(b) and b.get_child_count() > 0 and b.get_child(0) is MeshInstance3D:
+			out.append(b.get_child(0))
+	return out
+
+
 ## Loose noodle pieces thrown out of the bowl in the blowup.
 func _noodle_bits(n: int) -> void:
 	for i in n:
@@ -436,6 +449,7 @@ func _noodle_bits(n: int) -> void:
 		mi.mesh = cm
 		mi.material_override = Psx.mat(Color(0.98, 0.86, 0.5))
 		g.add_child(mi)
+		_noodle_meshes.append(mi)
 		var cs := CollisionShape3D.new()
 		var sh := CapsuleShape3D.new()
 		sh.radius = cm.radius

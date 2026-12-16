@@ -28,7 +28,7 @@ var _food: FoodBox
 var _post_layer: CanvasLayer
 var _env: Environment
 var _debug: DebugOverlay
-var _splat: Splat
+var _splat: FoodBurst
 var _prev_vel := Vector2.ZERO
 var _orders := 0
 var _flash_t := 0.0
@@ -130,7 +130,7 @@ func _on_food_stage(stage: int) -> void:
 
 ## The order just got wrecked: food across the screen, a jolt, and somebody on the radio noticed.
 func _on_food_burst(kind: String) -> void:
-	_splat.launch(_food.position + _food.size * 0.5, kind, 38)
+	_splat.launch(_food.burst_pieces(), _food.position + _food.size * 0.5, kind, 22)
 	_cam.shake(0.7)
 	if kind == "ramen":
 		_codec.interrupt("general", "...Courier. Was that the RAMEN?")
@@ -693,7 +693,7 @@ func _hud() -> void:
 	_codec = Codec.new()
 	layer.add_child(_codec)
 	_food = FoodBox.new()
-	_food.position = Vector2(364, 148)
+	_food.position = Vector2(328, 126)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):
 			_food.kind = a.substr(7)
@@ -704,7 +704,7 @@ func _hud() -> void:
 	layer.add_child(_food)
 	_food.stage_changed.connect(_on_food_stage)
 	_food.burst.connect(_on_food_burst)
-	_splat = Splat.new()
+	_splat = FoodBurst.new()
 	layer.add_child(_splat)   # on top of the whole HUD
 	_debug = DebugOverlay.new()
 	layer.add_child(_debug)
