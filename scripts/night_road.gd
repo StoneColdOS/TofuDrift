@@ -570,12 +570,14 @@ func _hud() -> void:
 	_codec = Codec.new()
 	layer.add_child(_codec)
 	_food = FoodBox.new()
-	_food.position = Vector2(396, 170)
+	_food.position = Vector2(364, 148)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):
 			_food.kind = a.substr(7)
 		if a == "--food-fast":
-			_food.rate = 6.0
+			_food.rate = 2.0      # demo only: touchier food so a short clip shows every stage
+			_food.jerk_safe = 45.0
+			_food.spill_tilt = 0.14
 	layer.add_child(_food)
 	_food.stage_changed.connect(_on_food_stage)
 	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution"

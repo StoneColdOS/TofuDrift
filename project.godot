@@ -28,6 +28,11 @@ window/handheld/orientation=0
 
 import/blender/enabled=false
 
+[physics]
+
+3d/physics_engine="Jolt Physics"
+3d/solver/solver_iterations=16
+
 [rendering]
 
 renderer/rendering_method="mobile"
