@@ -28,6 +28,7 @@ var _food: FoodBox
 var _post_layer: CanvasLayer
 var _env: Environment
 var _debug: DebugOverlay
+var _splat: Splat
 var _prev_vel := Vector2.ZERO
 var _orders := 0
 var _flash_t := 0.0
@@ -124,7 +125,17 @@ func _on_food_stage(stage: int) -> void:
 			else:
 				_say_once("food2b", "general", "Courier. That box is rattling. Ease up.")
 		3:
-			_say_once("food3", "captain", "That's not dinner anymore. That's modern art.")
+			pass   # the blowup has its own line (_on_food_burst)
+
+
+## The order just got wrecked: food across the screen, a jolt, and somebody on the radio noticed.
+func _on_food_burst(kind: String) -> void:
+	_splat.launch(_food.position + _food.size * 0.5, kind, 38)
+	_cam.shake(0.7)
+	if kind == "ramen":
+		_codec.interrupt("general", "...Courier. Was that the RAMEN?")
+	else:
+		_codec.interrupt("captain", "That's not dinner anymore. That's modern art.")
 
 
 ## Demo driver used for captures (`-- --autopilot`). It uses the same inputs a player would:
@@ -692,6 +703,9 @@ func _hud() -> void:
 			_food.spill_tilt = 0.14
 	layer.add_child(_food)
 	_food.stage_changed.connect(_on_food_stage)
+	_food.burst.connect(_on_food_burst)
+	_splat = Splat.new()
+	layer.add_child(_splat)   # on top of the whole HUD
 	_debug = DebugOverlay.new()
 	layer.add_child(_debug)
 	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution  L3 perf\nkeys: arrows/WASD  Z/X drift  R reset+new order  TAB showroom  F2 resolution  F3 perf"

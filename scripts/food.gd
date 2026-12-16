@@ -24,6 +24,8 @@ const LEVEL_FULL := 5.6         # broth height in the bowl (cm)
 const LEVEL_MIN := 3.6
 
 signal stage_changed(stage: int)
+## Fired once, the moment the order hits RUINED: the big blowup. The HUD throws food across the screen.
+signal burst(kind: String)
 
 var kind := "bento"
 var rate := 1.0                 # multiplies hops and spills (demo captures use --food-fast)
@@ -52,6 +54,7 @@ var _shake := 0.0
 var _label: Label
 var _rng := RandomNumberGenerator.new()
 var _space: RID
+var _burst_done := false
 var _settle := 0.0              # seconds left before damage counts (food settling in its box)
 
 
@@ -142,6 +145,7 @@ func new_order(what: String) -> void:
 	_grains = 0
 	_puddles = 0
 	_drops.clear()
+	_burst_done = false
 	_items.clear()
 	_home.clear()
 	_broth = null
@@ -319,8 +323,8 @@ func _slosh(dt: float) -> void:
 		_level = maxf(LEVEL_MIN, _level - over * 0.6 * rate * dt * 10.0)
 
 
-func _spill_drop(dir: Vector3) -> void:
-	if _drops.size() > 40 or dir == Vector3.ZERO:
+func _spill_drop(dir: Vector3, power := 1.0) -> void:
+	if _drops.size() > (90 if _burst_done else 40) or dir == Vector3.ZERO:
 		return
 	var b := RigidBody3D.new()
 	var mi := MeshInstance3D.new()
@@ -342,7 +346,7 @@ func _spill_drop(dir: Vector3) -> void:
 	var a := atan2(dir.z, dir.x) + _rng.randf_range(-0.5, 0.5)
 	var out := Vector3(cos(a), 0, sin(a))
 	b.global_position = out * 9.0 + Vector3(0, 7.4, 0)
-	b.linear_velocity = out * _rng.randf_range(8, 20) + Vector3.UP * _rng.randf_range(5, 15)
+	b.linear_velocity = (out * _rng.randf_range(8, 20) + Vector3.UP * _rng.randf_range(5, 15)) * power
 	_drops.append(b)
 
 
@@ -397,6 +401,53 @@ func _fits(q: Vector3, r: float, safe: Rect2) -> bool:
 		if not safe.has_point(_cam.unproject_position(q + off)):
 			return false
 	return true
+
+
+## BAM. Everything launches out of the container at once, with extra debris. Happens once per order.
+func _burst() -> void:
+	_burst_done = true
+	_shake = 1.0
+	for b in _items:
+		var out := Vector3(b.global_position.x, 0, b.global_position.z)
+		out = out.normalized() if out.length() > 0.5 else Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized()
+		var v := out * _rng.randf_range(35, 80) + Vector3.UP * _rng.randf_range(70, 140)
+		b.apply_central_impulse(v * b.mass)
+		b.apply_torque_impulse(Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * b.mass * 30.0)
+	if kind == "ramen":
+		_level = LEVEL_MIN
+		for i in 40:
+			_spill_drop(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(1.0, 2.2))
+		_noodle_bits(10)
+	else:
+		_rice_grains(45)
+	burst.emit(kind)
+
+
+## Loose noodle pieces thrown out of the bowl in the blowup.
+func _noodle_bits(n: int) -> void:
+	for i in n:
+		var g := RigidBody3D.new()
+		var mi := MeshInstance3D.new()
+		var cm := CapsuleMesh.new()
+		cm.radius = 0.17
+		cm.height = _rng.randf_range(2.0, 4.0)
+		cm.radial_segments = 4
+		cm.rings = 1
+		mi.mesh = cm
+		mi.material_override = Psx.mat(Color(0.98, 0.86, 0.5))
+		g.add_child(mi)
+		var cs := CollisionShape3D.new()
+		var sh := CapsuleShape3D.new()
+		sh.radius = cm.radius
+		sh.height = cm.height
+		cs.shape = sh
+		g.add_child(cs)
+		g.mass = 0.02
+		_root.add_child(g)
+		g.global_position = Vector3(_rng.randf_range(-4, 4), LEVEL_FULL + 1.0, _rng.randf_range(-4, 4))
+		g.rotation = Vector3(_rng.randf(), _rng.randf(), _rng.randf()) * TAU
+		g.linear_velocity = Vector3(_rng.randf_range(-40, 40), _rng.randf_range(60, 110), _rng.randf_range(-40, 40))
+		g.angular_velocity = Vector3(_rng.randf_range(-10, 10), _rng.randf_range(-10, 10), _rng.randf_range(-10, 10))
 
 
 func _rice_grains(n: int) -> void:
@@ -461,3 +512,5 @@ func _measure() -> void:
 		_label.add_theme_color_override("font_color", STAGE_COL[s])
 		_shake = maxf(_shake, 0.6)
 		stage_changed.emit(s)
+		if s == 3 and not _burst_done:
+			_burst()

@@ -11,6 +11,7 @@ const PORTRAITS := {
 }
 
 var _queue: Array = []
+var _tw: Tween
 var _busy := false
 var _face: TextureRect
 var _name: Label
@@ -54,6 +55,15 @@ func say(who: String, line: String) -> void:
 		_next()
 
 
+## Cut in right now (drops whatever was queued): for moments that can't wait their turn.
+func interrupt(who: String, line: String) -> void:
+	if _tw and _tw.is_valid():
+		_tw.kill()
+	_queue.clear()
+	_queue.append([who, line])
+	_next()
+
+
 func _next() -> void:
 	if _queue.is_empty():
 		_busy = false
@@ -67,6 +77,7 @@ func _next() -> void:
 	_text.text = item[1]
 	_text.visible_characters = 0
 	var tw := create_tween()
+	_tw = tw
 	tw.tween_property(self, "position:x", 8.0, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var chars: int = item[1].length()
 	tw.tween_method(_type, 0, chars, chars * 0.035)
