@@ -7,6 +7,7 @@ const PORTRAITS := {
 	"dee": ["res://assets/ui/dee_a.png", "res://assets/ui/dee_b.png", "DEE"],
 	"general": ["res://assets/ui/general_a.png", "res://assets/ui/general_b.png", "THE GENERAL"],
 	"captain": ["res://assets/ui/captain_a.png", "res://assets/ui/captain_b.png", "CAPTAIN"],
+	"monkey": ["res://assets/ui/monkey_a.png", "res://assets/ui/monkey_b.png", "YOU"],
 }
 
 var _queue: Array = []

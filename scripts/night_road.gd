@@ -360,8 +360,10 @@ func _radio(dt: float) -> void:
 	_story_t += dt
 	if _story_t > 2.5:
 		_say_once("intro", "general", "Pass is slick tonight. Don't be a hero.")
+		_say_once("intro_reply", "monkey", "...Yeah, yeah. Heard you the first time.")
 	if car.heat > 0.5:
 		_say_once("tires", "general", "Easy on the tires! Those aren't free.")
+		_say_once("tires_reply", "monkey", "Put it on my tab.")
 	if car.position.distance_to(pts[150]) < 45.0:
 		_say_once("arcade", "captain", "Arcade order's going cold. Move it!")
 	if car.position.distance_to(pts[250]) < 45.0:
