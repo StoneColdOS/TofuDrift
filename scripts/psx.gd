@@ -38,14 +38,17 @@ static func convert_tree(root: Node, object_grid := false, grid_color := Color(0
 			var src := mi.get_active_material(i)
 			if src is BaseMaterial3D:
 				var m := from_base(src)
-				if object_grid:
+				if object_grid and m is ShaderMaterial:
 					m.set_shader_parameter("grid_object_space", true)
 					m.set_shader_parameter("grid_size", 0.35)
 					m.set_shader_parameter("grid_color", grid_color)
 				mi.set_surface_override_material(i, m)
 
 
-static func from_base(b: BaseMaterial3D) -> ShaderMaterial:
+static func from_base(b: BaseMaterial3D) -> Material:
+	var lname := b.resource_name.to_lower()
+	if "glass" in lname or "windshield" in lname:
+		return _glass(b)
 	var m := mat(b.albedo_color, b.albedo_texture, Vector2(b.uv1_scale.x, b.uv1_scale.y), b.roughness)
 	m.set_shader_parameter("metallic", b.metallic)
 	if b.emission_enabled:
@@ -154,3 +157,16 @@ static func cone(color: Color, height: float, radius: float) -> MeshInstance3D:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+
+## Car glass stays see-through (tinted) so you can spot the driver inside.
+static func _glass(b: BaseMaterial3D) -> StandardMaterial3D:
+	var g := StandardMaterial3D.new()
+	# Plain tint, no baked texture: the baked "tinted pixels" texture is near-black
+	# and made the cabin read as solid. Light blue-grey at low alpha lets the driver show.
+	g.albedo_color = Color(0.55, 0.65, 0.8, 0.16)
+	g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	g.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return g

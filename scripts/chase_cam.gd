@@ -24,6 +24,12 @@ func _physics_process(dt: float) -> void:
 	if move.length() > 3.0:
 		dir = (car_fwd * 0.35 + move.normalized() * 0.65).normalized()
 	var desired := target.global_position - dir * distance + Vector3.UP * height
+	if "--cam=side" in OS.get_cmdline_user_args():   # capture-only: beauty shot through the driver's window
+		var right := Vector3(cos(h), 0.0, -sin(h))
+		global_position = target.global_position + right * 2.6 + car_fwd * 0.4 + Vector3.UP * 1.25
+		look_at(target.global_position + Vector3.UP * 0.85 - right * 0.3, Vector3.UP)
+		fov = 50.0
+		return
 	if not _started:
 		global_position = desired
 		_started = true

@@ -6,6 +6,11 @@ extends Node3D
 
 const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
 const WHEEL_RADIUS := 0.31
+const DRIVER := preload("res://assets/monkey/courier_seated.glb")
+const DRIVER_SCALE := 0.72
+# Right-hand drive (an Initial D nod). Seat point in the car model's own space (+Z = front).
+const SEAT := Vector3(-0.36, 0.74, -0.12)
+const PELVIS_HEIGHT := 1.23   # pelvis height in the courier file, before scaling
 
 @export var accel := 11.0
 @export var max_speed := 42.0          # m/s (~150 km/h)
@@ -45,6 +50,7 @@ func _ready() -> void:
 	model.rotation.y = PI  # model faces +Z; game forward is -Z
 	_visual.add_child(model)
 	Psx.convert_tree(model, true, Color(0.3, 1.0, 0.45))
+	_seat_driver(model)
 	for n in model.find_children("Wheel pivot*", "", true, false):
 		_wheels.append(n)
 		if n.position.z > 0.0:
@@ -142,3 +148,34 @@ func _animate(dt: float, steer: float, f: float, l: float) -> void:
 	for w in _front:
 		w.rotation.y = lerpf(w.rotation.y, steer * 0.42, k)
 
+
+
+func _seat_driver(model: Node3D) -> void:
+	var d := DRIVER.instantiate() as Node3D
+	d.scale = Vector3.ONE * DRIVER_SCALE
+	d.position = SEAT - Vector3(0, PELVIS_HEIGHT * DRIVER_SCALE, 0)
+	model.add_child(d)
+	Psx.convert_tree(d)
+	# the cigarette ember: a tiny warm light glowing in the dark cab
+	var cig := d.find_child("*igarette*", true, false) as Node3D
+	var ember := OmniLight3D.new()
+	ember.light_color = Color(1.0, 0.45, 0.15)
+	ember.light_energy = 1.4
+	ember.omni_range = 0.9
+	if cig:
+		cig.add_child(ember)
+	else:
+		ember.position = Vector3(0, 1.85, 0.25)
+		d.add_child(ember)
+	var glow := Psx.halo(Color(1.0, 0.5, 0.2), 0.12 / DRIVER_SCALE, 1.4)
+	ember.add_child(glow)
+	# dashboard instrument glow: soft cool light on his face from below the windshield
+	var dash := OmniLight3D.new()
+	dash.light_color = Color(0.45, 0.75, 1.0)
+	dash.light_energy = 1.1
+	dash.omni_range = 1.3
+	dash.position = SEAT + Vector3(0.0, 0.45, 0.55)
+	model.add_child(dash)
+	# The car's cabin shell is solid behind the glass; hide it so you can see in.
+	for mi in model.find_children("Cabin*pillars*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).visible = false
