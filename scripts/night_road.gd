@@ -52,6 +52,7 @@ var _debug: DebugOverlay
 var _splat: FoodBurst
 var _hazards: Hazards
 var _delivery: Delivery
+var _fuel: Fuel
 var _prev_vel := Vector2.ZERO
 var _flash_t := 0.0
 var _story_t := 0.0
@@ -824,6 +825,13 @@ func _hud() -> void:
 	_delivery.hazards = _hazards
 	add_child(_delivery)
 	_delivery.build(layer)
+	_fuel = Fuel.new()
+	_fuel.world = self
+	_fuel.car = car
+	_fuel.delivery = _delivery
+	_fuel.codec = _codec
+	add_child(_fuel)
+	_fuel.build(layer)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
