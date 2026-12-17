@@ -12,6 +12,9 @@ uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
 uniform bool emission_from_tex = false;
+// Car paint: a fake night-sky reflection (dark sky, a warm band of far-off town lights at the
+// horizon, the odd moving streak) added on top, stronger at glancing angles. 0 = off.
+uniform float gloss : hint_range(0.0, 2.0) = 0.0;
 // Vertex snap grid in "virtual pixels" across the screen width. Lower = wobblier.
 uniform float snap_res = 240.0;
 uniform bool snap = true;
@@ -23,6 +26,8 @@ uniform float grid_size = 1.6;
 uniform bool grid_object_space = false;   // true for things that move (the car)
 
 varying vec3 grid_pos;
+
+#include "res://shaders/night_reflection.gdshaderinc"
 
 void vertex() {
 	UV *= uv_scale;
@@ -55,6 +60,11 @@ void fragment() {
 		e = c.rgb;
 	}
 	EMISSION = e * emission_energy;
+	if (gloss > 0.0) {
+		vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		EMISSION += night_reflection(reflect(-v, n), dot(NORMAL, VIEW)) * gloss;
+	}
 	if (grid_flash > 0.001) {
 		vec3 p = grid_pos / grid_size;
 		vec3 fw = fwidth(p);

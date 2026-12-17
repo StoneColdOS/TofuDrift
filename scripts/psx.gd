@@ -45,6 +45,9 @@ static func convert_tree(root: Node, object_grid := false, grid_color := Color(0
 				mi.set_surface_override_material(i, m)
 
 
+const GLASS := preload("res://shaders/car_glass.gdshader")
+
+
 static func from_base(b: BaseMaterial3D) -> Material:
 	var lname := b.resource_name.to_lower()
 	if "glass" in lname or "windshield" in lname:
@@ -56,6 +59,18 @@ static func from_base(b: BaseMaterial3D) -> Material:
 		m.set_shader_parameter("emission_energy", b.emission_energy_multiplier)
 		if b.emission_texture:   # textured glow (e.g. a cigarette ember): use the surface colour
 			m.set_shader_parameter("emission_from_tex", true)
+	# Car paint and chrome: glossy, with the fake night reflection.
+	if "paint" in lname:
+		m.set_shader_parameter("roughness", 0.22)
+		m.set_shader_parameter("metallic", 0.35)
+		m.set_shader_parameter("albedo", b.albedo_color.lightened(0.04))
+		m.set_shader_parameter("gloss", 1.4)
+	elif "alloy silver" in lname or "exhaust" in lname or "mirror reflection" in lname:
+		m.set_shader_parameter("roughness", 0.25)
+		m.set_shader_parameter("gloss", 0.7)
+	elif "trim" in lname or "molding" in lname:
+		m.set_shader_parameter("roughness", 0.35)
+		m.set_shader_parameter("gloss", 0.4)
 	# Make the car's lamps actually glow at night.
 	var n := b.resource_name.to_lower()
 	var lamp := 0.0
@@ -160,13 +175,8 @@ static func cone(color: Color, height: float, radius: float) -> MeshInstance3D:
 
 
 ## Car glass stays see-through (tinted) so you can spot the driver inside.
-static func _glass(b: BaseMaterial3D) -> StandardMaterial3D:
-	var g := StandardMaterial3D.new()
-	# Plain tint, no baked texture: the baked "tinted pixels" texture is near-black
-	# and made the cabin read as solid. Light blue-grey at low alpha lets the driver show.
-	g.albedo_color = Color(0.55, 0.65, 0.8, 0.16)
-	g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	g.cull_mode = BaseMaterial3D.CULL_DISABLED
+static func _glass(_b: BaseMaterial3D) -> Material:
+	# Tinted, reflective at glancing angles, see-through face-on so the driver still shows.
+	var g := ShaderMaterial.new()
+	g.shader = GLASS
 	return g
