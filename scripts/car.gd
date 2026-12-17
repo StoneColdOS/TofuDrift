@@ -20,6 +20,9 @@ const PELVIS_HEIGHT := 0.92   # pelvis height in the driver file, before scaling
 @export var drift_rate := 1.9          # rad/s from the right stick
 @export var grip := 28.0               # how fast sideways slip dies (m/s^2)
 @export var drift_grip := 3.5          # grip while the drift stick is held
+## Conventional controls: the car breaks into a drift by itself when you flick hard into a corner
+## at speed, or tap the brake while turning. The right stick still adds extra angle on top.
+@export var auto_drift := true
 
 var vel := Vector2.ZERO                # world velocity on the XZ plane
 var heading := 0.0
@@ -38,6 +41,7 @@ var ai_steer := 0.0
 var ai_drift := 0.0
 
 var _spawn := Transform3D.IDENTITY
+var _auto := 0.0                       # how far into an automatic drift we are (0..1)
 var _visual: Node3D
 var _wheels: Array[Node3D] = []
 var _front: Array[Node3D] = []
@@ -76,6 +80,10 @@ func _ready() -> void:
 	_visual.add_child(tail)
 
 
+## Set by the world: where a reset puts you (nearest road). Falls back to the spawn point.
+var reset_hook: Callable
+
+
 func place(xform: Transform3D) -> void:
 	_spawn = xform
 	position = xform.origin
@@ -88,7 +96,7 @@ func place(xform: Transform3D) -> void:
 
 func _physics_process(dt: float) -> void:
 	if Input.is_action_just_pressed("reset"):
-		place(_spawn)
+		place(reset_hook.call() if reset_hook.is_valid() else _spawn)
 	var throttle := Input.get_action_strength("throttle")
 	var brake := Input.get_action_strength("brake")
 	var steer := Input.get_axis("steer_right", "steer_left")   # + = left
@@ -103,6 +111,17 @@ func _physics_process(dt: float) -> void:
 	var right := Vector2(cos(heading), -sin(heading))
 	var f := vel.dot(fwd)
 	var l := vel.dot(right)
+
+	if auto_drift and not ai:
+		var fast := clampf((f - 12.0) / 10.0, 0.0, 1.0)          # nothing below ~45 km/h: town driving stays tidy
+		if brake > 0.25 and absf(steer) > 0.3 and f > 12.0:
+			_auto = 1.0                                         # brake-tap entry: kick the tail out
+		elif absf(steer) > 0.55 and fast > 0.0:
+			_auto = move_toward(_auto, 1.0, dt * 1.8 * fast)     # flicked hard into a corner at speed
+		else:
+			_auto = move_toward(_auto, 0.0, dt * (1.2 if absf(steer) > 0.2 else 4.0))   # holds while you keep steering
+		# the slide follows your steering: keep turning to hold it, counter-steer to catch it
+		drift = clampf(drift + steer * _auto * 0.4, -1.0, 1.0)
 
 	f += throttle * accel * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
 	if brake > 0.0:
@@ -123,8 +142,8 @@ func _physics_process(dt: float) -> void:
 	vel = fwd * f + right * l
 	heading += yaw_rate * dt
 	position += Vector3(vel.x, 0.0, vel.y) * dt
-	if Vector2(position.x, position.z).length() > 330.0:
-		place(_spawn)
+	if absf(position.x) > 600.0 or position.z < -1080.0 or position.z > 420.0:   # left the map
+		place(reset_hook.call() if reset_hook.is_valid() else _spawn)
 	rotation.y = heading
 	speed = f
 	slip = l

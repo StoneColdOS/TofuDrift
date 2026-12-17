@@ -1,18 +1,39 @@
-## Vibe slice: a foggy 4 AM loop road with streetlights, neon shops and the navy hatch.
-## Everything is generated here so it is easy to tweak numbers and re-run.
+## The map: a small mountain-village sandbox. The village (tofu shop, houses, a few late shops) sits
+## at the bottom; a twisty mountain pass climbs to the summit on the west, a long river road comes back
+## down on the east, and a dark gravel farm road runs off the back lane. Every road is a Road node
+## (road.gd) that builds its own tarmac, rails, walls, lamps and chevrons; junction pads join them.
 extends Node3D
 
 const SKYLINE := preload("res://shaders/skyline.gdshader")
-const ROAD_WIDTH := 9.0
-const SAMPLES := 400            # points around the loop (~2 m apart)
-const SEGMENT := 10             # samples per road mesh piece (keeps per-mesh light counts low)
-const LAMP_EVERY := 14          # samples between streetlights (~28 m)
 const NEON := [Color(1.0, 0.25, 0.62), Color(0.2, 0.95, 0.92), Color(1.0, 0.62, 0.18), Color(0.55, 1.0, 0.35)]
+const TEX_GRASS := preload("res://assets/env/grass.png")
+const TEX_GRAVEL := preload("res://assets/env/gravel.png")
+const TEX_CONCRETE := preload("res://assets/env/concrete.png")
+const TEX_BARK := preload("res://assets/env/bark.png")
+const TEX_FOLIAGE := preload("res://assets/env/foliage.png")
+const TOFU_SHOP := preload("res://assets/buildings/tofu_shop.glb")
+const SHOP_DEPTH := 5.8
+const PAD_R := 8.0                  # junction pad radius
 
-var pts: Array[Vector3] = []
-var tangents: Array[Vector3] = []
+# junctions (x east, z south; the summit is north = -z)
+const J := {
+	"main_w": Vector3(-90, 0, 0), "main_e": Vector3(110, 0, 0),
+	"x_w": Vector3(-30, 0, 0), "x_e": Vector3(45, 0, 0),
+	"sw": Vector3(-30, 0, 70), "se": Vector3(45, 0, 78),
+	"pass_top": Vector3(-60, 0, -750), "river_top": Vector3(90, 0, -770),
+}
+
+var roads := {}                     # name -> Road
+var junctions: Array[Vector3] = []
+var buildings: Array[Vector3] = []  # footprints to keep trees out of
 var car: Car
 var rng := RandomNumberGenerator.new()
+var shop_xf := Transform3D.IDENTITY
+var shop_road := "main"
+var shop_i := 0
+# the big loop the demo autopilot drives: pass -> summit -> river (down) -> main street
+var demo_pts: Array[Vector3] = []
+var demo_tan: Array[Vector3] = []
 
 var _clock_minutes := 4.0 * 60.0 + 12.0
 var _hud_time: Label
@@ -32,34 +53,143 @@ var _splat: FoodBurst
 var _hazards: Hazards
 var _delivery: Delivery
 var _prev_vel := Vector2.ZERO
-var _orders := 0
 var _flash_t := 0.0
 var _story_t := 0.0
 var _said := {}
 var _cam: ChaseCam
 var _hint_timer := 9.0
+var _lights: Array[Light3D] = []
 
 
 func _ready() -> void:
 	rng.seed = 4012
 	_environment()
-	_build_curve()
+	_layout()
 	_ground()
-	_road()
-	_shoulders()
-	_walls()
-	_guardrail()
-	_lamps()
-	_shops()
+	_river()
+	_pads()
 	_tofu_shop()
-	_trees()
-	_chevrons()
+	_shops()
 	_skyline()
 	_spawn_car()
-	_hud()
+	_hud()   # also places hazards and the delivery houses
+	_trees()
 	_post = Psx.add_post(self)
 	_post_layer = get_child(get_child_count() - 1) as CanvasLayer
 
+
+# ---------------------------------------------------------------- map layout
+
+func _road(name: String, control: Array, spec: Dictionary) -> Road:
+	var r := Road.new()
+	r.road_name = name
+	for k in spec:
+		r.set(k, spec[k])
+	r.make(control)
+	r.keep_clear = junctions
+	roads[name] = r
+	return r
+
+
+func _layout() -> void:
+	for k in J:
+		junctions.append(J[k])
+	var village := {"width": 8.0, "shoulder": 1.6, "lamp_side": 2.0, "lamp_every": 11, "chevrons": false}
+	_road("main", [J.main_w, Vector3(-60, 0, 2), J.x_w, Vector3(5, 0, -3), J.x_e, Vector3(80, 0, 2), J.main_e], village)
+	var street := {"width": 7.0, "shoulder": 1.4, "surface": "asphalt", "lamp_side": -1.0, "lamp_every": 12, "chevrons": false}
+	_road("cross_w", [Vector3(-30, 0, -60), Vector3(-32, 0, -25), J.x_w, Vector3(-28, 0, 35), J.sw], street)
+	_road("cross_e", [Vector3(45, 0, -45), J.x_e, Vector3(47, 0, 40), J.se], street)
+	_road("lane", [J.sw, Vector3(5, 0, 88), J.se], street)
+	_road("pass", [J.main_w, Vector3(-150, 0, -40), Vector3(-180, 0, -110), Vector3(-130, 0, -170),
+		Vector3(-170, 0, -240), Vector3(-240, 0, -300), Vector3(-200, 0, -380), Vector3(-130, 0, -420),
+		Vector3(-170, 0, -500), Vector3(-230, 0, -560), Vector3(-190, 0, -640), Vector3(-120, 0, -700), J.pass_top],
+		{"width": 9.0, "rail_side": 1.0, "lamp_side": -1.0, "lamp_every": 16,
+		 "wall_ranges": [[60, 110, -1.0], [200, 262, -1.0], [330, 385, -1.0]]})
+	_road("summit", [J.pass_top, Vector3(15, 0, -792), J.river_top],
+		{"width": 9.0, "lamp_side": 2.0, "lamp_every": 10, "chevrons": false})
+	_road("river", [J.main_e, Vector3(170, 0, -30), Vector3(230, 0, -120), Vector3(265, 0, -250),
+		Vector3(275, 0, -380), Vector3(255, 0, -500), Vector3(215, 0, -620), Vector3(160, 0, -720), J.river_top],
+		{"width": 9.0, "rail_side": 1.0, "lamp_side": -1.0, "lamp_every": 18})
+	_road("farm", [J.sw, Vector3(-55, 0, 140), Vector3(-120, 0, 210), Vector3(-190, 0, 240), Vector3(-260, 0, 228)],
+		{"width": 6.5, "shoulder": 0.0, "surface": "gravel", "lamp_side": 0.0, "chevrons": false})
+	for r in roads.values():
+		add_child(r)
+		r.build()
+		_lights.append_array(r.lights)
+	# the demo loop
+	var rev := func(a: Array) -> Array:
+		var b := a.duplicate()
+		b.reverse()
+		return b
+	demo_pts.append_array(roads.main.pts)                        # past the shop, east
+	demo_pts.append_array(roads.river.pts.slice(1))              # up the river road
+	demo_pts.append_array(rev.call(roads.summit.pts).slice(1))   # across the top
+	demo_pts.append_array(rev.call(roads.pass.pts).slice(1, -1)) # down the pass, back to the village
+	var n := demo_pts.size()
+	for i in n:
+		demo_tan.append((demo_pts[(i + 1) % n] - demo_pts[(i - 1 + n) % n]).normalized())
+
+
+## Closest road point to p: {road, i, cross (+ = right of centre), dist, pad (on a junction)}.
+func nearest(p: Vector3) -> Dictionary:
+	var best_r: Road = null
+	var best_i := 0
+	var bd := INF
+	for r: Road in roads.values():
+		for i in range(0, r.samples, 3):
+			var d := p.distance_squared_to(r.pts[i])
+			if d < bd:
+				bd = d
+				best_r = r
+				best_i = i
+	for i in range(maxi(best_i - 3, 0), mini(best_i + 4, best_r.samples)):
+		var d := p.distance_squared_to(best_r.pts[i])
+		if d <= bd:
+			bd = d
+			best_i = i
+	var pad := false
+	for j in junctions:
+		if Vector2(p.x - j.x, p.z - j.z).length() < PAD_R:
+			pad = true
+	return {"road": best_r, "i": best_i, "cross": (p - best_r.pts[best_i]).dot(best_r.right(best_i)),
+		"dist": sqrt(bd), "pad": pad}
+
+
+func on_pavement(p: Vector3) -> bool:
+	var n := nearest(p)
+	return n.pad or absf(n.cross) < n.road.width * 0.5 + 0.3
+
+
+## Sample on a road closest to a point (for authoring by position).
+func idx_near(road_name: String, p: Vector3) -> int:
+	var r: Road = roads[road_name]
+	var best := 0
+	var bd := INF
+	for i in r.samples:
+		var d := p.distance_squared_to(r.pts[i])
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## Transform for a building beside a road: side +1/-1, `apron` between the road edge and its front,
+## `front` = distance from the building's origin to its front wall. Its local +Z faces the road.
+func place_xf(road_name: String, i: int, side: float, apron: float, front: float) -> Transform3D:
+	var r: Road = roads[road_name]
+	var d := r.right(i) * side
+	var pos := r.pts[i] + d * (r.width * 0.5 + apron + front)
+	buildings.append(pos)
+	return Transform3D(Basis.looking_at(d, Vector3.UP), pos)
+
+
+## Ground point on the apron in front of a building (delivery ring).
+func zone_at(road_name: String, i: int, side: float) -> Vector3:
+	var r: Road = roads[road_name]
+	return r.pts[i] + r.right(i) * side * (r.width * 0.5 + 0.6)
+
+
+# ---------------------------------------------------------------- frame
 
 func _physics_process(dt: float) -> void:
 	_feed_food(dt)
@@ -81,23 +211,10 @@ func _feed_food(dt: float) -> void:
 	var fwd := Vector2(-sin(car.heading), -cos(car.heading))
 	var right := Vector2(cos(car.heading), -sin(car.heading))
 	_food.feed(Vector2(a.dot(right), a.dot(fwd)), dt)
-	# off the tarmac: gravel rumble shakes it up
-	var best := _nearest(car.position)
-	var cross := absf((car.position - pts[best]).dot(_right(best)))
-	if cross > ROAD_WIDTH * 0.5 + 0.3 and absf(car.speed) > 6.0:
+	# off the tarmac: gravel and grass rumble shakes it up
+	if absf(car.speed) > 6.0 and not on_pavement(car.position):
 		_food.bump(dt * 0.06)
 		_cam.shake(0.15)
-
-
-func _nearest(p: Vector3) -> int:
-	var best := 0
-	var bd := INF
-	for i in SAMPLES:
-		var d := p.distance_squared_to(pts[i])
-		if d < bd:
-			bd = d
-			best = i
-	return best
 
 
 ## Give the debug overlay handles to everything it can switch off (built by now).
@@ -110,12 +227,6 @@ func _wire_debug() -> void:
 			_debug.lights.append(l)
 
 
-## Placeholder for real deliveries: orders alternate bento / ramen. R (reset) starts a new one.
-func _next_order() -> void:
-	_orders += 1
-	_food.new_order("ramen" if _orders % 2 == 1 else "bento")
-
-
 func _on_food_stage(stage: int) -> void:
 	match stage:
 		1:
@@ -125,8 +236,6 @@ func _on_food_stage(stage: int) -> void:
 				_say_once("food2r", "general", "Courier. Is that soup on my upholstery?")
 			else:
 				_say_once("food2b", "general", "Courier. That box is rattling. Ease up.")
-		3:
-			pass   # the blowup has its own line (_on_food_burst)
 
 
 ## The order just got wrecked: food across the screen, a jolt, and somebody on the radio noticed.
@@ -139,32 +248,36 @@ func _on_food_burst(kind: String) -> void:
 		_codec.interrupt("captain", "That's not dinner anymore. That's modern art.")
 
 
-## Demo driver used for captures (`-- --autopilot`). It uses the same inputs a player would:
-## gas/brake, left stick, right stick. Holds a drift angle into every real bend.
+## Demo driver used for captures (`-- --autopilot`): laps the big loop (pass, summit, river road,
+## main street) with the same inputs a player has, and pulls up on a delivery ring it passes.
 func _autopilot() -> void:
+	var n := demo_pts.size()
 	var best := 0
 	var bd := INF
-	for i in SAMPLES:
-		var d := car.position.distance_squared_to(pts[i])
+	for i in range(0, n, 2):
+		var d := car.position.distance_squared_to(demo_pts[i])
 		if d < bd:
 			bd = d
 			best = i
 	var heading_at := func(i: int) -> float:
-		var t := tangents[i % SAMPLES]
+		var t := demo_tan[posmod(i, n)]
 		return atan2(-t.x, -t.z)
+	var rgt := Vector3(-demo_tan[best].z, 0, demo_tan[best].x)
 	var path_h: float = heading_at.call(best + 3)
 	var bend := wrapf(heading_at.call(best + 18) - heading_at.call(best + 2), -PI, PI)
-	var cross := (car.position - pts[best]).dot(_right(best))       # + = right of centre
-	if absf(cross) > 9.0:   # demo only: put it back on the road if it ever leaves
-		car.place(Transform3D(Basis.looking_at(tangents[best], Vector3.UP), pts[best]))
+	var cross := (car.position - demo_pts[best]).dot(rgt)
+	if absf(cross) > 12.0:   # demo only: put it back on the road if it ever leaves
+		car.place(Transform3D(Basis.looking_at(demo_tan[best], Vector3.UP), demo_pts[best]))
 		return
-	var travel := atan2(-car.vel.x, -car.vel.y) if car.vel.length() > 3.0 else car.heading
-	if _delivery and not "--wild" in OS.get_cmdline_user_args():
-		var dist := _delivery.distance_ahead()
-		if dist < 35.0:   # demo: ease over toward the ring on the lamp side
-			cross += (ROAD_WIDTH * 0.5 + 0.6) * clampf(1.6 * (1.0 - dist / 35.0), 0.0, 1.3)
-	if "--wild" in OS.get_cmdline_user_args():   # demo only: weave across the road to hit things
+	var wild := "--wild" in OS.get_cmdline_user_args()
+	var tgt_d := _delivery.target_distance() if _delivery else INF
+	var tgt_cross := 0.0
+	if _delivery and not wild and tgt_d < 40.0:
+		tgt_cross = clampf((_delivery.target - demo_pts[best]).dot(rgt), -7.0, 7.0)
+		cross -= tgt_cross * clampf(1.6 * (1.0 - tgt_d / 40.0), 0.0, 1.0)   # ease over to the ring
+	if wild:   # demo only: weave across the road to hit things
 		cross -= sin(Engine.get_physics_frames() / 60.0 * 1.1) * 5.4
+	var travel := atan2(-car.vel.x, -car.vel.y) if car.vel.length() > 3.0 else car.heading
 	var want_travel := path_h + atan(0.25 * cross)
 	var drift_angle := clampf(bend * 0.8, -0.45, 0.45) if absf(bend) > 0.22 else 0.0
 	var want_heading := want_travel + drift_angle + 1.5 * wrapf(want_travel - travel, -PI, PI)
@@ -176,15 +289,14 @@ func _autopilot() -> void:
 	if drift_angle != 0.0:
 		drift = clampf(drift + signf(drift_angle) * 0.45, -1.0, 1.0)   # keep the tail loose
 	var target_speed := lerpf(28.0, 14.0, clampf(absf(bend) / 0.8, 0.0, 1.0))
-	if _delivery and not "--wild" in OS.get_cmdline_user_args():   # demo: pull up on the delivery ring
-		var dist := _delivery.distance_ahead()
-		if dist < 70.0:
-			target_speed = minf(target_speed, maxf(dist * 0.3, 1.2))
+	var ahead := (_delivery.target - car.position).dot(Vector3(demo_tan[best].x, 0, demo_tan[best].z)) if _delivery else -1.0
+	if _delivery and not wild and tgt_d < 70.0 and ahead > -2.0 and absf(tgt_cross) < 7.0:
+		target_speed = minf(target_speed, maxf(tgt_d * 0.3, 1.2))
 	car.ai_steer = steer
 	car.ai_drift = drift
 	car.ai_throttle = 1.0 if car.speed < target_speed else 0.0
 	car.ai_brake = clampf((car.speed - target_speed - 3.0) / 6.0, 0.0, 1.0)
-	if _delivery and not "--wild" in OS.get_cmdline_user_args() and _delivery.target_distance() < 2.5:
+	if _delivery and not wild and tgt_d < 2.5:
 		car.ai_throttle = 0.0   # demo: on the ring, stop and wait for the handoff
 		car.ai_brake = 1.0
 	car.ai = true
@@ -239,250 +351,79 @@ func _environment() -> void:
 	add_child(moon)
 
 
-func _build_curve() -> void:
-	# A wobbly loop, ~800 m around: tight bends and a couple of sweepers.
-	for i in SAMPLES:
-		var t := TAU * i / SAMPLES
-		var r := 120.0 * (1.0 + 0.22 * sin(3.0 * t) + 0.1 * cos(5.0 * t + 0.6))
-		pts.append(Vector3(cos(t) * r, 0.0, sin(t) * r))
-	for i in SAMPLES:
-		tangents.append((pts[(i + 1) % SAMPLES] - pts[(i - 1 + SAMPLES) % SAMPLES]).normalized())
-
-
-func _right(i: int) -> Vector3:
-	var t := tangents[i]
-	return Vector3(-t.z, 0.0, t.x)
-
-
-const TEX_ROAD := preload("res://assets/env/road.png")
-const TEX_GRASS := preload("res://assets/env/grass.png")
-const TEX_GRAVEL := preload("res://assets/env/gravel.png")
-const TEX_RAIL := preload("res://assets/env/guardrail.png")
-const TEX_CONCRETE := preload("res://assets/env/concrete.png")
-const TEX_BARK := preload("res://assets/env/bark.png")
-const TEX_FOLIAGE := preload("res://assets/env/foliage.png")
-const TOFU_SHOP := preload("res://assets/buildings/tofu_shop.glb")
-const SHOP_AT := 9                 # sample just ahead of the start line: home base, lamp side of the road
-const SHOP_DEPTH := 5.8            # building depth (m), front faces the road
-var _shop_xf := Transform3D.IDENTITY
-const WALL_STRETCHES := [[70, 130], [270, 320]]   # sample ranges with a retaining wall on the lamp side
-
-
 func _ground() -> void:
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(700, 700)
+	mesh.size = Vector2(1300, 1500)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var gm := Psx.mat(Color(0.75, 0.8, 0.75), TEX_GRASS, Vector2(175, 175), 1.0)   # ~4 m tiles
+	mi.position = Vector3(0, 0, -330)
+	var gm := Psx.mat(Color(0.75, 0.8, 0.75), TEX_GRASS, Vector2(325, 375), 1.0)   # ~4 m tiles
 	gm.set_shader_parameter("grid_size", 8.0)
-	# No PS1 vertex snap on the ground: it's one huge 4-corner quad, and snapping its far-off
-	# corners warped it up over the road ("disappearing street").
+	# No PS1 vertex snap on the ground: it's one huge quad, and snapping its far corners warps it.
 	gm.set_shader_parameter("snap", false)
 	mi.material_override = gm
 	add_child(mi)
 
 
-func _road_texture() -> ImageTexture:
-	var img := Image.create(64, 64, false, Image.FORMAT_RGB8)
-	var r := RandomNumberGenerator.new()
-	r.seed = 7
-	for y in 64:
-		for x in 64:
-			var d := r.randf_range(-0.035, 0.035)
-			var c := Color(0.16 + d, 0.165 + d, 0.19 + d)
-			if x <= 2 or x >= 61:
-				c = Color(0.75, 0.75, 0.7)            # edge lines
-			elif x >= 31 and x <= 32 and y < 32:
-				c = Color(0.85, 0.72, 0.3)            # dashed centre line
-			img.set_pixel(x, y, c)
-	return ImageTexture.create_from_image(img)
-
-
-func _road() -> void:
-	var m := Psx.mat(Color.WHITE, TEX_ROAD, Vector2.ONE, 0.55)
-	m.set_shader_parameter("grid_size", 3.0)
-	var dist := 0.0
-	for s in range(0, SAMPLES, SEGMENT):
+## Dark water beside the river road (the rail side), just far enough out to read as a river at night.
+func _river() -> void:
+	var r: Road = roads.river
+	var m := Psx.mat(Color(0.04, 0.07, 0.13), null, Vector2.ONE, 0.04)
+	for s in range(0, r.samples - 1, Road.SEGMENT):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in range(s, s + SEGMENT):
-			var a := i % SAMPLES
-			var b := (i + 1) % SAMPLES
-			var seg := pts[a].distance_to(pts[b])
-			var v0 := dist / 10.0
-			var v1 := (dist + seg) / 10.0
-			dist += seg
-			var al := pts[a] - _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
-			var ar := pts[a] + _right(a) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
-			var bl := pts[b] - _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
-			var br := pts[b] + _right(b) * ROAD_WIDTH * 0.5 + Vector3.UP * 0.04
-			for v in [[al, Vector2(0, v0)], [bl, Vector2(0, v1)], [ar, Vector2(1, v0)],
-					[ar, Vector2(1, v0)], [bl, Vector2(0, v1)], [br, Vector2(1, v1)]]:
+		for a in range(s, mini(s + Road.SEGMENT, r.samples - 1)):
+			var b := a + 1
+			var near := r.width * 0.5 + 9.0
+			var far := near + 45.0
+			var y := Vector3.UP * 0.02
+			var ia := r.pts[a] + r.right(a) * near + y
+			var ib := r.pts[b] + r.right(b) * near + y
+			var oa := r.pts[a] + r.right(a) * far + y
+			var ob := r.pts[b] + r.right(b) * far + y
+			for v in [ia, oa, ib, ib, oa, ob]:
 				st.set_normal(Vector3.UP)
-				st.set_uv(v[1])
-				st.add_vertex(v[0])
+				st.add_vertex(v)
 		var mi := MeshInstance3D.new()
 		mi.mesh = st.commit()
 		mi.material_override = m
+		mi.visibility_range_end = Road.VIS_RANGE
 		add_child(mi)
 
 
-## Gravel strips between the tarmac edge and the grass, both sides.
-func _shoulders() -> void:
-	var m := Psx.mat(Color(0.8, 0.8, 0.8), TEX_GRAVEL, Vector2.ONE, 1.0)
-	var w := 2.4
-	for s in range(0, SAMPLES, SEGMENT):
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in range(s, s + SEGMENT):
-			var a := i % SAMPLES
-			var b := (i + 1) % SAMPLES
-			for sd: float in [-1.0, 1.0]:
-				var in_a := pts[a] + _right(a) * sd * ROAD_WIDTH * 0.5 + Vector3.UP * 0.03
-				var in_b := pts[b] + _right(b) * sd * ROAD_WIDTH * 0.5 + Vector3.UP * 0.03
-				var out_a := in_a + _right(a) * sd * w
-				var out_b := in_b + _right(b) * sd * w
-				var v0 := float(i) * 2.0 / 2.4
-				var v1 := float(i + 1) * 2.0 / 2.4
-				var quad := [[in_a, Vector2(0, v0)], [in_b, Vector2(0, v1)], [out_a, Vector2(1, v0)],
-						[out_a, Vector2(1, v0)], [in_b, Vector2(0, v1)], [out_b, Vector2(1, v1)]]
-				if sd < 0.0:
-					quad = [quad[0], quad[2], quad[1], quad[3], quad[5], quad[4]]   # keep faces pointing up
-				for v in quad:
-					st.set_normal(Vector3.UP)
-					st.set_uv(v[1])
-					st.add_vertex(v[0])
+## Plain asphalt discs where roads meet, laid over the joins so no lines cross the junction.
+func _pads() -> void:
+	var m := Road.mat("asphalt")
+	var disc := CylinderMesh.new()
+	disc.top_radius = PAD_R
+	disc.bottom_radius = PAD_R
+	disc.height = 0.02
+	disc.radial_segments = 18
+	disc.rings = 1
+	for j in junctions:
 		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
+		mi.mesh = disc
 		mi.material_override = m
+		mi.position = j + Vector3.UP * 0.045
 		add_child(mi)
 
 
-## Mossy concrete retaining walls on the lamp side for a couple of stretches: mountain-pass feel.
-func _walls() -> void:
-	var m := Psx.mat(Color(0.85, 0.85, 0.85), TEX_CONCRETE, Vector2.ONE, 0.9)
-	var off := ROAD_WIDTH * 0.5 + 2.6
-	var h := 3.6
-	for rng_pair in WALL_STRETCHES:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in range(rng_pair[0], rng_pair[1]):
-			var a := i % SAMPLES
-			var b := (i + 1) % SAMPLES
-			var pa := pts[a] - _right(a) * off
-			var pb := pts[b] - _right(b) * off
-			var n := _right(a)   # faces the road
-			var u0 := float(i) * 2.0 / h
-			var u1 := float(i + 1) * 2.0 / h
-			for v in [[pa, Vector2(u0, 1)], [pa + Vector3.UP * h, Vector2(u0, 0)], [pb, Vector2(u1, 1)],
-					[pb, Vector2(u1, 1)], [pa + Vector3.UP * h, Vector2(u0, 0)], [pb + Vector3.UP * h, Vector2(u1, 0)]]:
-				st.set_normal(n)
-				st.set_uv(v[1])
-				st.add_vertex(v[0])
-		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
-		mi.material_override = m
-		add_child(mi)
-
-
-func _guardrail() -> void:
-	var rail := Psx.mat(Color.WHITE, TEX_RAIL, Vector2.ONE, 0.35)
-	var off := ROAD_WIDTH * 0.5 + 0.9
-	for s in range(0, SAMPLES, SEGMENT):
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in range(s, s + SEGMENT):
-			var a := i % SAMPLES
-			var b := (i + 1) % SAMPLES
-			var pa := pts[a] + _right(a) * off
-			var pb := pts[b] + _right(b) * off
-			var n := -_right(a)
-			var u0 := float(i) * 2.0 / 1.2   # samples are ~2 m apart; one rail tile per 1.2 m
-			var u1 := float(i + 1) * 2.0 / 1.2
-			for v in [[pa + Vector3.UP * 0.45, Vector2(u0, 1)], [pb + Vector3.UP * 0.45, Vector2(u1, 1)],
-					[pa + Vector3.UP * 0.75, Vector2(u0, 0)], [pa + Vector3.UP * 0.75, Vector2(u0, 0)],
-					[pb + Vector3.UP * 0.45, Vector2(u1, 1)], [pb + Vector3.UP * 0.75, Vector2(u1, 0)]]:
-				st.set_normal(n)
-				st.set_uv(v[1])
-				st.add_vertex(v[0])
-		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
-		mi.material_override = rail
-		add_child(mi)
-	# posts
-	var post := BoxMesh.new()
-	post.size = Vector3(0.12, 0.75, 0.12)
-	post.material = Psx.mat(Color(0.45, 0.47, 0.52))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = post
-	mm.instance_count = SAMPLES / 2
-	for k in mm.instance_count:
-		var i := k * 2
-		mm.set_instance_transform(k, Transform3D(Basis(), pts[i] + _right(i) * off + Vector3.UP * 0.37))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
-
-
-func _lamps() -> void:
-	var pole_m := Psx.mat(Color(0.22, 0.24, 0.3), null, Vector2.ONE, 0.5)
-	var head_m := Psx.glow(Color(1.0, 0.8, 0.5), 7.0)
-	for i in range(0, SAMPLES, LAMP_EVERY):
-		var g := Node3D.new()
-		var side := -_right(i)
-		g.position = pts[i] + side * (ROAD_WIDTH * 0.5 + 1.4)
-		g.rotation.y = atan2(side.x, side.z)   # local -Z points at the road
-		var pole := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.07
-		cyl.bottom_radius = 0.1
-		cyl.height = 6.6
-		cyl.radial_segments = 6
-		pole.mesh = cyl
-		pole.material_override = pole_m
-		pole.position.y = 3.3
-		g.add_child(pole)
-		var arm := MeshInstance3D.new()
-		var arm_mesh := BoxMesh.new()
-		arm_mesh.size = Vector3(0.1, 0.1, 2.0)
-		arm.mesh = arm_mesh
-		arm.material_override = pole_m
-		arm.position = Vector3(0, 6.5, -1.0)
-		g.add_child(arm)
-		var head := MeshInstance3D.new()
-		var head_mesh := BoxMesh.new()
-		head_mesh.size = Vector3(0.45, 0.12, 0.7)
-		head.mesh = head_mesh
-		head.material_override = head_m
-		head.position = Vector3(0, 6.42, -2.0)
-		g.add_child(head)
-		var h := Psx.halo(Color(1.0, 0.72, 0.4), 2.2, 0.8)
-		h.position = Vector3(0, 6.25, -2.0)
-		g.add_child(h)
-		var beam := Psx.cone(Color(1.0, 0.72, 0.42), 6.2, 2.6)
-		beam.position = Vector3(0, 3.2, -2.0)
-		g.add_child(beam)
-		var light := OmniLight3D.new()
-		light.position = Vector3(0, 5.8, -2.0)
-		light.omni_range = 18.0
-		light.light_energy = 6.0
-		light.omni_attenuation = 0.8
-		light.light_color = Color(1.0, 0.7, 0.4)
-		g.add_child(light)
-		add_child(g)
+## The late-night shops (placeholders until real models): neon sign, lit window, a vending machine.
+## [road, near point, side]
+const SHOPS := [["main", Vector3(-8, 0, 0), -1.0], ["main", Vector3(72, 0, 0), -1.0],
+	["cross_e", Vector3(45, 0, -28), 1.0], ["river", Vector3(205, 0, -85), -1.0]]
 
 
 func _shops() -> void:
 	var wall := Psx.noise_tex(32, Color(0.17, 0.18, 0.24), 0.03, 3)
-	var spots := [55, 150, 248, 335]
-	for k in spots.size():
-		var i: int = spots[k]
+	for k in SHOPS.size():
+		var spec: Array = SHOPS[k]
+		var i := idx_near(spec[0], spec[1])
 		var col: Color = NEON[k % NEON.size()]
+		# these boxes face the road with local -Z, so flip the placement basis
+		var xf := place_xf(spec[0], i, spec[2], 2.5, 3.0)
 		var g := Node3D.new()
-		var side := _right(i)
-		g.position = pts[i] + side * (ROAD_WIDTH * 0.5 + 7.5)
-		g.rotation.y = atan2(side.x, side.z)   # local -Z faces the road
+		g.transform = Transform3D(xf.basis.rotated(Vector3.UP, PI), xf.origin)
 		g.add_child(_box(Vector3(9, 4.6, 6), Vector3(0, 2.3, 0), Psx.mat(Color.WHITE, wall, Vector2(3, 2))))
 		g.add_child(_box(Vector3(9.4, 0.3, 6.4), Vector3(0, 4.7, 0), Psx.mat(Color(0.1, 0.11, 0.15))))
 		var sign_m := Psx.glow(col, 9.0)
@@ -507,115 +448,23 @@ func _shops() -> void:
 		light.light_energy = 6.0
 		light.omni_attenuation = 0.8
 		light.light_color = col
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 100.0
+		light.distance_fade_length = 30.0
 		g.add_child(light)
 		add_child(g)
+		_shop_boxes.append(xf)
 
 
-# ---------------------------------------------------------------- heat, flash, radio
-
-# The wireframe flash is kept for story moments (e.g. the Old Tunnel): set _flash_t = 0.75 to fire it.
-
-## The warm colour shift while drifting hard stays as pure feel (no gauge any more).
-func _update_grade(dt: float) -> void:
-	_post.set_shader_parameter("heat", car.heat)
-	var flash := 0.0
-	if _flash_t > 0.0:
-		_flash_t -= dt
-		flash = clampf(minf(_flash_t, 0.75 - _flash_t) * 14.0, 0.0, 1.0)
-	RenderingServer.global_shader_parameter_set("grid_flash", flash)
+var _shop_boxes: Array[Transform3D] = []
 
 
-func _radio(dt: float) -> void:
-	_story_t += dt
-	if _story_t > 2.5:
-		_say_once("intro", "general", "Pass is slick tonight. Don't be a hero.")
-		_say_once("intro_reply", "monkey", "...Yeah, yeah. Heard you the first time.")
-	if car.heat > 0.5:
-		_say_once("tires", "general", "Easy on the tires! Those aren't free.")
-		_say_once("tires_reply", "monkey", "Put it on my tab.")
-	if car.position.distance_to(pts[150]) < 45.0:
-		_say_once("arcade", "captain", "Arcade order's going cold. Move it!")
-	if car.position.distance_to(pts[250]) < 45.0:
-		_say_once("ridge", "general", "Courier. Stay off the ridge road tonight.")
-	if car.position.distance_to(pts[300]) < 45.0:
-		_say_once("ridge2", "captain", "You didn't hear that from us.")
-
-
-func _say_once(key: String, who: String, line: String) -> void:
-	if _said.has(key):
-		return
-	_said[key] = true
-	_codec.say(who, line)
-
-
-## Red/white chevron boards on the outside of every real bend.
-func _chevrons() -> void:
-	var img := Image.create(32, 8, false, Image.FORMAT_RGB8)
-	for y in 8:
-		for x in 32:
-			var c := Color(0.75, 0.08, 0.1)
-			var u := (x + absi(y - 4)) % 8
-			if u < 3:
-				c = Color(0.95, 0.95, 0.92)
-			img.set_pixel(x, y, c)
-	var tex := ImageTexture.create_from_image(img)
-	var mats := []
-	for dir in [1.0, -1.0]:
-		var m := Psx.mat(Color.WHITE, tex, Vector2(dir, 1.0), 0.6)
-		m.set_shader_parameter("emission_from_tex", true)
-		m.set_shader_parameter("emission_energy", 0.45)
-		mats.append(m)
-	var board := QuadMesh.new()
-	board.size = Vector2(2.4, 0.6)
-	var last := -99
-	for i in range(0, SAMPLES, 3):
-		var h0 := atan2(-tangents[(i - 6 + SAMPLES) % SAMPLES].x, -tangents[(i - 6 + SAMPLES) % SAMPLES].z)
-		var h1 := atan2(-tangents[(i + 6) % SAMPLES].x, -tangents[(i + 6) % SAMPLES].z)
-		var bend := wrapf(h1 - h0, -PI, PI)
-		if absf(bend) < 0.3 or i - last < 5:
-			continue
-		last = i
-		var outside := _right(i) if bend > 0.0 else -_right(i)   # left bend -> boards on the right
-		var mi := MeshInstance3D.new()
-		mi.mesh = board
-		mi.position = pts[i] + outside * (ROAD_WIDTH * 0.5 + 1.0) + Vector3.UP * 1.05
-		mi.rotation.y = atan2(-outside.x, -outside.z)          # +Z faces the road
-		var basis_x := Vector3(cos(mi.rotation.y), 0.0, -sin(mi.rotation.y))
-		mi.material_override = mats[0] if basis_x.dot(tangents[i]) > 0.0 else mats[1]
-		add_child(mi)
-
-
-## One neon sign stutters like a dying tube. Creepy-cozy.
-func _flicker(dt: float) -> void:
-	_flicker_t -= dt
-	if _flicker_t > 0.0:
-		return
-	var on := rng.randf() > 0.25
-	_flicker_t = rng.randf_range(0.03, 0.12) if not on else rng.randf_range(0.2, 2.5)
-	_flicker_mat.set_shader_parameter("emission_energy", 9.0 if on else 0.6)
-	_flicker_halo.visible = on
-
-
-func _box(size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
-	var b := BoxMesh.new()
-	b.size = size
-	var mi := MeshInstance3D.new()
-	mi.mesh = b
-	mi.material_override = m
-	mi.position = pos
-	return mi
-
-
-## The tofu shop: home base, right by the start. Its sign, paper lantern and vending machines light
-## the forecourt. Built as one merged mesh (tools/export_shop.py) to keep draw calls down.
+## The tofu shop: home base on the main street. Built as one merged mesh (tools/export_shop.py).
 func _tofu_shop() -> void:
-	var i := SHOP_AT
-	var right := _right(i)
-	var gap := 2.4   # concrete apron between the road edge and the shop front
-	var pos := pts[i] - right * (ROAD_WIDTH * 0.5 + gap + SHOP_DEPTH * 0.5)
-	_shop_xf = Transform3D(Basis.looking_at(-right, Vector3.UP), pos)   # local +Z (the front) faces the road
+	shop_i = idx_near(shop_road, Vector3(-55, 0, 0))
+	shop_xf = place_xf(shop_road, shop_i, -1.0, 2.4, SHOP_DEPTH * 0.5)
 	var shop: Node3D = TOFU_SHOP.instantiate()
-	shop.transform = _shop_xf
+	shop.transform = shop_xf
 	add_child(shop)
 	Psx.convert_tree(shop)
 	for m in shop.find_children("light_*", "", true, false):
@@ -640,6 +489,64 @@ func _tofu_shop() -> void:
 		m.add_child(l)
 
 
+# ---------------------------------------------------------------- grade, radio
+
+## The warm colour shift while drifting hard stays as pure feel.
+func _update_grade(dt: float) -> void:
+	_post.set_shader_parameter("heat", car.heat)
+	var flash := 0.0
+	if _flash_t > 0.0:
+		_flash_t -= dt
+		flash = clampf(minf(_flash_t, 0.75 - _flash_t) * 14.0, 0.0, 1.0)
+	RenderingServer.global_shader_parameter_set("grid_flash", flash)
+
+
+func _radio(dt: float) -> void:
+	_story_t += dt
+	if _story_t > 2.5:
+		_say_once("intro", "general", "Pass is slick tonight. Don't be a hero.")
+		_say_once("intro_reply", "monkey", "...Yeah, yeah. Heard you the first time.")
+	if car.heat > 0.5:
+		_say_once("tires", "general", "Easy on the tires! Those aren't free.")
+		_say_once("tires_reply", "monkey", "Put it on my tab.")
+	if car.position.distance_to(Vector3(-170, 0, -240)) < 45.0:
+		_say_once("ridge", "general", "Courier. Stay off the ridge road tonight.")
+	if car.position.distance_to(Vector3(-190, 0, -640)) < 45.0:
+		_say_once("ridge2", "captain", "You didn't hear that from us.")
+	if car.position.distance_to(Vector3(265, 0, -250)) < 45.0:
+		_say_once("river", "captain", "River road's the long way. Your call, hotshot.")
+
+
+func _say_once(key: String, who: String, line: String) -> void:
+	if _said.has(key):
+		return
+	_said[key] = true
+	_codec.say(who, line)
+
+
+## One neon sign stutters like a dying tube. Creepy-cozy.
+func _flicker(dt: float) -> void:
+	_flicker_t -= dt
+	if _flicker_t > 0.0 or _flicker_mat == null:
+		return
+	var on := rng.randf() > 0.25
+	_flicker_t = rng.randf_range(0.03, 0.12) if not on else rng.randf_range(0.2, 2.5)
+	_flicker_mat.set_shader_parameter("emission_energy", 9.0 if on else 0.6)
+	_flicker_halo.visible = on
+
+
+func _box(size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
+	var b := BoxMesh.new()
+	b.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = b
+	mi.material_override = m
+	mi.position = pos
+	return mi
+
+
+## Cedar forest over the whole map, kept off the roads, buildings and river. Planted in tiles so
+## far tiles drop out (visibility range): matters on the handheld.
 func _trees() -> void:
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.0
@@ -655,69 +562,80 @@ func _trees() -> void:
 	trunk.radial_segments = 5
 	trunk.rings = 1
 	trunk.material = Psx.mat(Color(0.7, 0.7, 0.7), TEX_BARK, Vector2(2, 1), 1.0)
-	var spots: Array[Transform3D] = []
+	# coarse grid of road points for fast "too close to a road" checks
+	var cell := 24.0
+	var grid := {}
+	for r: Road in roads.values():
+		for i in range(0, r.samples, 2):
+			var key := Vector2i(floori(r.pts[i].x / cell), floori(r.pts[i].z / cell))
+			if not grid.has(key):
+				grid[key] = []
+			grid[key].append([r.pts[i], r.width * 0.5 + r.shoulder + 6.0])
+	var river: Road = roads.river
+	var tiles := {}
+	var tile := 120.0
+	var placed := 0
 	var tries := 0
-	while spots.size() < 520 and tries < 6000:
+	while placed < 1500 and tries < 9000:
 		tries += 1
-		var a := rng.randf() * TAU
-		var r := rng.randf_range(20.0, 300.0)
-		var p := Vector3(cos(a) * r, 0.0, sin(a) * r)
-		var near := INF
-		for i in range(0, SAMPLES, 4):
-			near = minf(near, p.distance_squared_to(pts[i]))
-		if near < 13.0 * 13.0:
+		var p := Vector3(rng.randf_range(-480, 480), 0, rng.randf_range(-960, 300))
+		var key := Vector2i(floori(p.x / cell), floori(p.z / cell))
+		var bad := false
+		for dx in [-1, 0, 1]:
+			for dz in [-1, 0, 1]:
+				for e in grid.get(key + Vector2i(dx, dz), []):
+					if p.distance_to(e[0]) < e[1]:
+						bad = true
+		if bad:
 			continue
-		if p.distance_to(_shop_xf.origin) < 9.0:   # no trees through the tofu shop
+		for b in buildings:
+			if p.distance_to(b) < 11.0:
+				bad = true
+		if bad:
 			continue
-		var in_house := false
-		for h in Delivery.HOUSES:   # ...or the customers' houses
-			if p.distance_to(pts[h[0]] - _right(h[0]) * (ROAD_WIDTH * 0.5 + 6.5)) < 8.0:
-				in_house = true
-		if in_house:
+		var n := _nearest_on(river, p)
+		var c := (p - river.pts[n]).dot(river.right(n))
+		if c > 6.0 and c < 60.0 and p.distance_to(river.pts[n]) < 62.0:   # that's the river
 			continue
 		var sc := rng.randf_range(0.7, 1.8)
-		spots.append(Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 3.4 * sc))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = cone
-	mm.instance_count = spots.size()
-	for k in spots.size():
-		mm.set_instance_transform(k, spots[k])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
-	# trunks under the cones
-	var tm := MultiMesh.new()
-	tm.transform_format = MultiMesh.TRANSFORM_3D
-	tm.mesh = trunk
-	tm.instance_count = spots.size()
-	for k in spots.size():
-		tm.set_instance_transform(k, spots[k] * Transform3D(Basis(), Vector3(0, -3.1, 0)))
-	var tmi := MultiMeshInstance3D.new()
-	tmi.multimesh = tm
-	add_child(tmi)
+		var xf := Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 3.4 * sc)
+		var tk := Vector2i(floori(p.x / tile), floori(p.z / tile))
+		if not tiles.has(tk):
+			tiles[tk] = []
+		tiles[tk].append(xf)
+		placed += 1
+	for tk in tiles:
+		var xfs: Array = tiles[tk]
+		for pair in [[cone, Transform3D.IDENTITY], [trunk, Transform3D(Basis(), Vector3(0, -3.1, 0))]]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = pair[0]
+			mm.instance_count = xfs.size()
+			for k in xfs.size():
+				mm.set_instance_transform(k, xfs[k] * pair[1])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.visibility_range_end = 300.0
+			add_child(mmi)
 
 
-func _giants() -> void:
-	# On the ridge beyond the far side of the loop, behind the trees, in the fog.
-	var g := Giants.new()
-	add_child(g)
-	var a := deg_to_rad(75.0)   # dead ahead of the starting straight
-	var center := Vector3(cos(a), 0.0, sin(a)) * 385.0
-	g.setup(center, -center.normalized())
-	g.impact.connect(func(pos: Vector3):
-		var d := car.position.distance_to(pos)
-		_cam.shake(clampf(1.2 - d / 450.0, 0.15, 0.6) * 0.35)
-		if d < 420.0:
-			_say_once("giants", "general", "...Eyes on the road, kid. Don't look up there."))
+func _nearest_on(r: Road, p: Vector3) -> int:
+	var best := 0
+	var bd := INF
+	for i in range(0, r.samples, 4):
+		var d := p.distance_squared_to(r.pts[i])
+		if d < bd:
+			bd = d
+			best = i
+	return best
 
 
 func _skyline() -> void:
 	var ring := CylinderMesh.new()
-	ring.top_radius = 420.0
-	ring.bottom_radius = 420.0
-	ring.height = 400.0
-	ring.radial_segments = 48
+	ring.top_radius = 950.0
+	ring.bottom_radius = 950.0
+	ring.height = 700.0
+	ring.radial_segments = 64
 	ring.cap_top = false
 	ring.cap_bottom = false
 	var m := ShaderMaterial.new()
@@ -725,21 +643,34 @@ func _skyline() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = ring
 	mi.material_override = m
-	mi.position.y = 150.0
+	mi.position = Vector3(0, 250.0, -330)
 	add_child(mi)
 
 
 func _spawn_car() -> void:
 	car = Car.new()
 	add_child(car)
-	var xf := Transform3D(Basis.looking_at(tangents[0], Vector3.UP), pts[0])
-	car.place(xf)
+	var r: Road = roads.main
+	var i := idx_near("main", Vector3(-78, 0, 0))
+	car.place(Transform3D(Basis.looking_at(r.tangents[i], Vector3.UP), r.pts[i]))
+	car.reset_hook = _reset_spot
 	var cam := ChaseCam.new()
 	cam.far = 1000.0
 	cam.target = car
 	add_child(cam)
 	cam.make_current()
 	_cam = cam
+
+
+## Reset (Y / R): back onto the nearest road, pointing the way you were roughly going.
+func _reset_spot() -> Transform3D:
+	var n := nearest(car.position)
+	var r: Road = n.road
+	var t := r.tangents[n.i]
+	var fwd := Vector3(-sin(car.heading), 0, -cos(car.heading))
+	if t.dot(fwd) < 0.0:
+		t = -t
+	return Transform3D(Basis.looking_at(t, Vector3.UP), r.pts[n.i])
 
 
 func _hud() -> void:
@@ -769,15 +700,17 @@ func _hud() -> void:
 	_debug = DebugOverlay.new()
 	layer.add_child(_debug)
 	_hazards = Hazards.new()
-	_hazards.road = self
+	_hazards.world = self
 	_hazards.car = car
 	_hazards.food = _food
 	_hazards.cam = _cam
 	add_child(_hazards)
 	_hazards.build()
-	_hazards.add_box(_shop_xf, Vector2(5.0, SHOP_DEPTH * 0.5))   # don't drive into the shop
+	_hazards.add_box(shop_xf, Vector2(5.0, SHOP_DEPTH * 0.5))   # don't drive into the shop
+	for xf in _shop_boxes:
+		_hazards.add_box(xf, Vector2(4.7, 3.2))
 	_delivery = Delivery.new()
-	_delivery.road = self
+	_delivery.world = self
 	_delivery.car = car
 	_delivery.food = _food
 	_delivery.codec = _codec
@@ -787,7 +720,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer  RS drift  RT gas  LT brake  Y reset  SELECT showroom  R3 resolution  L3 perf\nkeys: arrows/WASD  Z/X drift  R reset  TAB showroom  F2 resolution  F3 perf"
+	_hud_hint.text = "LS steer (flick hard or tap LT in a turn to drift)  RT gas  LT brake  RS extra angle  Y reset  L3 perf\nkeys: arrows/WASD (tap S in a turn to drift)  Z/X extra angle  R reset  TAB showroom  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

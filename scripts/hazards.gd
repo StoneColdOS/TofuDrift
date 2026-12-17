@@ -9,13 +9,17 @@ class_name Hazards
 extends Node3D
 
 const CAR_HALF := Vector2(0.88, 1.95)   # car footprint half-size: x across, y along
-const CONE_SPOTS := [[38, 6], [182, 7], [292, 6]]          # [first sample, how many]: road works
-const ROCK_SPOTS := [[92, -2.6, 1.0], [117, -1.9, 0.8], [300, -2.9, 1.2], [306, -1.6, 0.7]]   # sample, cross, size
+## Road works: [road, first sample, how many, side]: cones taper the lane closed on that side.
+const CONE_SPOTS := [["pass", 150, 6, 1.0], ["pass", 300, 7, 1.0], ["pass", 440, 6, -1.0],
+	["river", 230, 6, -1.0], ["cross_w", 40, 5, 1.0]]
+## Fallen rocks under the pass's retaining walls: [road, sample, cross, size].
+const ROCK_SPOTS := [["pass", 80, -2.6, 1.0], ["pass", 96, -1.9, 0.8], ["pass", 225, -2.9, 1.2],
+	["pass", 232, -1.6, 0.7], ["pass", 352, -2.4, 1.0], ["river", 380, 2.2, 0.9]]
 ## Potholes are off: too hard to see at night, so they felt unfair. Only clearly visible things hurt.
 ## (Format: [sample, cross]. Bring back with a bright marker if wanted.)
 const POTHOLES := []
 
-var road                  # NightRoad (untyped: we read its own members): pts, tangents, _right(), ROAD_WIDTH, WALL_STRETCHES
+var world               # NightRoad (untyped): roads, nearest(), TEX_* 
 var car: Car
 var food: FoodBox
 var cam: ChaseCam
@@ -32,19 +36,22 @@ func build() -> void:
 	var white := Psx.mat(Color(0.95, 0.95, 0.92), null, Vector2.ONE, 0.5)
 	var black := Psx.mat(Color(0.08, 0.08, 0.08))
 	for spot in CONE_SPOTS:
-		for k in spot[1]:
-			var i: int = (spot[0] + k * 2) % road.SAMPLES
-			var cross := lerpf(3.9, 1.6, float(k) / maxf(spot[1] - 1, 1))   # taper the lane closed
-			var p: Vector3 = road.pts[i] + road._right(i) * cross
+		var rd: Road = world.roads[spot[0]]
+		for k in spot[2]:
+			var i: int = mini(spot[1] + k * 2, rd.samples - 1)
+			var edge := rd.width * 0.5 - 0.6
+			var cross: float = lerpf(edge, edge - 2.3, float(k) / maxf(spot[2] - 1, 1)) * spot[3]   # taper the lane closed
+			var p: Vector3 = rd.pts[i] + rd.right(i) * cross
 			var cone := _cone_node(orange, white, black)
 			cone.position = p
 			add_child(cone)
 			_cones.append({"node": cone, "pos": p, "vel": Vector3.ZERO, "spin": Vector3.ZERO, "down": false, "hit": false})
-	var rock_mat := Psx.mat(Color(0.55, 0.52, 0.48), road.TEX_CONCRETE, Vector2(0.5, 0.5), 1.0)
+	var rock_mat := Psx.mat(Color(0.55, 0.52, 0.48), world.TEX_CONCRETE, Vector2(0.5, 0.5), 1.0)
 	for spot in ROCK_SPOTS:
-		var i: int = spot[0]
-		var p: Vector3 = road.pts[i] + road._right(i) * spot[1]
-		var r: float = spot[2]
+		var rd: Road = world.roads[spot[0]]
+		var i: int = mini(spot[1], rd.samples - 1)
+		var p: Vector3 = rd.pts[i] + rd.right(i) * spot[2]
+		var r: float = spot[3]
 		var rock := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		sm.radius = r
@@ -57,10 +64,11 @@ func build() -> void:
 		rock.rotation = Vector3(0.2, float(i), 0.15)
 		add_child(rock)
 		_rocks.append({"pos": p, "r": r * 0.9, "cool": 0.0})
-	var hole_mat := Psx.mat(Color(0.25, 0.23, 0.22), road.TEX_GRAVEL, Vector2(0.4, 0.4), 1.0)
-	for h in POTHOLES:
-		var i: int = h[0]
-		var p: Vector3 = road.pts[i] + road._right(i) * h[1]
+	var hole_mat := Psx.mat(Color(0.25, 0.23, 0.22), world.TEX_GRAVEL, Vector2(0.4, 0.4), 1.0)
+	for h in POTHOLES:   # [road, sample, cross]
+		var rd: Road = world.roads[h[0]]
+		var i: int = h[1]
+		var p: Vector3 = rd.pts[i] + rd.right(i) * h[2]
 		var hole := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.65
@@ -135,40 +143,45 @@ func _jolt(k: float, shake: float) -> void:
 		cam.shake(shake)
 
 
-## Guardrail on the right everywhere, retaining walls on the left where they stand.
+## Guardrails and retaining walls (wherever the nearest road has them) are solid.
 func _edges() -> void:
-	var i: int = road._nearest(car.position)
-	var right: Vector3 = road._right(i)
-	var cross: float = (car.position - road.pts[i]).dot(right)
-	var lim_r: float = road.ROAD_WIDTH * 0.5 + 0.9 - CAR_HALF.x
-	var lim_l := INF
-	for st in road.WALL_STRETCHES:
-		if i >= st[0] and i < st[1]:
-			lim_l = road.ROAD_WIDTH * 0.5 + 2.6 - CAR_HALF.x
-	var side := 0.0
-	if cross > lim_r:
-		side = 1.0
-	elif cross < -lim_l:
-		side = -1.0
-	if side == 0.0:
-		return
-	var n := Vector2(right.x, right.z) * side          # outward, toward the barrier
-	var vn := car.vel.dot(n)
-	var lim := lim_r if side > 0.0 else lim_l
-	car.position += right * side * (lim - absf(cross))   # back onto the line
-	if vn > 0.0:
-		car.vel -= n * vn * 1.5                         # bounce off
-		car.vel *= 0.9                                  # and scrub some speed
-		_glance(i, clampf(vn / 8.0, 0.25, 0.8))
-		if vn > 1.5 and _rail_cool <= 0.0:
-			_jolt(clampf(vn / 14.0, 0.1, 1.0), clampf(vn / 20.0, 0.1, 0.8))
-			_rail_cool = 0.25
+	var n: Dictionary = world.nearest(car.position)
+	if n.pad:
+		return   # junctions are open
+	var r: Road = n.road
+	var i: int = n.i
+	var right: Vector3 = r.right(i)
+	var cross: float = n.cross
+	var ws := r.wall_side(i)
+	for side: float in [1.0, -1.0]:
+		var lim := INF
+		if r.rail_side == side and r.has_rail(i):
+			lim = r.width * 0.5 + 0.9 - CAR_HALF.x
+		if ws == side:
+			lim = minf(lim, r.width * 0.5 + 2.6 - CAR_HALF.x)
+		if cross * side <= lim:
+			continue
+		var nrm := Vector2(right.x, right.z) * side          # outward, toward the barrier
+		var vn := car.vel.dot(nrm)
+		car.position += right * side * (lim - absf(cross))   # back onto the line
+		if vn > 0.0:
+			car.vel -= nrm * vn * 1.5                         # bounce off
+			car.vel *= 0.9                                    # and scrub some speed
+			_glance(r, i, clampf(vn / 8.0, 0.25, 0.8))
+			if vn > 1.5 and _rail_cool <= 0.0:
+				_jolt(clampf(vn / 14.0, 0.1, 1.0), clampf(vn / 20.0, 0.1, 0.8))
+				_rail_cool = 0.25
+
+
+func _glance_near(amount: float) -> void:
+	var n: Dictionary = world.nearest(car.position)
+	_glance(n.road, n.i, amount)
 
 
 ## Arcade glance: swing the car back toward the road's direction (whichever way it's facing
 ## along it) so a barrier deflects you instead of pinning you nose-first against it.
-func _glance(i: int, amount: float) -> void:
-	var t: Vector3 = road.tangents[i]
+func _glance(r: Road, i: int, amount: float) -> void:
+	var t: Vector3 = r.tangents[i]
 	var along := atan2(-t.x, -t.z)
 	if absf(wrapf(along - car.heading, -PI, PI)) > PI * 0.5:
 		along = wrapf(along + PI, -PI, PI)   # driving the other way round
@@ -209,7 +222,7 @@ func _hit_rocks() -> void:
 		if vn < 0.0:
 			car.vel -= n * vn * 1.6
 			car.vel *= 0.55
-			_glance(road._nearest(car.position), 0.3)
+			_glance_near(0.3)
 			if -vn > 2.0 and r["cool"] <= 0.0:   # a real impact, not leaning on it
 				r["cool"] = 0.4
 				_jolt(clampf(-vn / 16.0, 0.2, 1.0), clampf(-vn / 15.0, 0.2, 1.0))
@@ -259,7 +272,7 @@ func _hit_boxes(dt: float) -> void:
 		if vn < 0.0:
 			car.vel -= n * vn * 1.5
 			car.vel *= 0.6
-			_glance(road._nearest(car.position), 0.3)
+			_glance_near(0.3)
 			if -vn > 2.0 and b["cool"] <= 0.0:
 				b["cool"] = 0.4
 				_jolt(clampf(-vn / 15.0, 0.2, 1.0), clampf(-vn / 15.0, 0.2, 1.0))

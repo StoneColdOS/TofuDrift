@@ -12,10 +12,17 @@ const HOUSE_MODELS := [
 	[preload("res://assets/buildings/corrugated_house.glb"), 3.39, 4.63, -2.68, 2.82],
 	[preload("res://assets/buildings/plaster_cottage.glb"), 3.10, 3.76, -2.65, 2.84],
 ]
-## [road sample, model, family]: on the open (lamp) side, clear of the retaining walls
+## Customers all over the map: [road, near point, side, model, family]
 const HOUSES := [
-	[52, 0, "Kuroda"], [150, 2, "Sato"], [196, 1, "Ishikawa"],
-	[240, 0, "Mori"], [345, 2, "Hayashi"], [380, 1, "Nakano"],
+	["main", Vector3(22, 0, 0), 1.0, 0, "Kuroda"],
+	["cross_w", Vector3(-30, 0, -38), 1.0, 2, "Sato"],
+	["cross_e", Vector3(46, 0, 48), -1.0, 1, "Ishikawa"],
+	["lane", Vector3(5, 0, 88), 1.0, 0, "Mori"],
+	["pass", Vector3(-130, 0, -420), -1.0, 2, "Hayashi"],
+	["river", Vector3(275, 0, -380), -1.0, 1, "Nakano"],
+	["farm", Vector3(-120, 0, 210), -1.0, 2, "Takeda"],
+	["farm", Vector3(-235, 0, 236), 1.0, 0, "Ogawa"],
+	["summit", Vector3(15, 0, -792), -1.0, 0, "Hoshizora Inn"],
 ]
 const APRON := 3.0          # forecourt between road edge and house front
 const ZONE_R := 4.2         # stop inside this radius (generous: it's a handoff, not parking)...
@@ -30,7 +37,7 @@ const REACTIONS := [
 	["What... is this.", "I'm calling the shop.", "No tip. No words."],
 ]
 
-var road            # NightRoad
+var world           # NightRoad (the map)
 var car: Car
 var food: FoodBox
 var codec           # Codec
@@ -38,7 +45,6 @@ var hazards: Hazards
 
 var state := State.PICKUP
 var target := Vector3.ZERO      # zone centre on the ground
-var target_i := 0               # road sample of the target
 var target_name := ""
 var tips := 0
 var delivered := 0
@@ -58,17 +64,13 @@ var _tips_label: Label
 var _card: PanelContainer
 var _card_text: Label
 var _card_t := 0.0
-var _loop_len := 1.0
+var _arrow: Label
 
 
 func build(layer: CanvasLayer) -> void:
-	_loop_len = 0.0
-	for i in road.SAMPLES:
-		_loop_len += road.pts[i].distance_to(road.pts[(i + 1) % road.SAMPLES])
-	# the shop's forecourt
-	_shop_zone = _zone_at(road.SHOP_AT)
+	_shop_zone = world.zone_at(world.shop_road, world.shop_i, -1.0)
 	for h in HOUSES:
-		_place_house(h[0], HOUSE_MODELS[h[1]], h[2])
+		_place_house(h)
 	_beam = _make_beam()
 	add_child(_beam)
 	_ring = _make_ring()
@@ -77,22 +79,18 @@ func build(layer: CanvasLayer) -> void:
 	_go_pickup()
 
 
-## Ground point on the apron in front of a building at sample i (lamp side = -right).
-func _zone_at(i: int) -> Vector3:
-	return road.pts[i] - road._right(i) * (road.ROAD_WIDTH * 0.5 + 0.6)   # half on the shoulder: room to pull up
-
-
-func _place_house(i: int, model: Array, family: String) -> void:
-	var right: Vector3 = road._right(i)
+func _place_house(h: Array) -> void:
+	var model: Array = HOUSE_MODELS[h[3]]
 	var front: float = model[1]
 	var back: float = model[2]
-	var pos: Vector3 = road.pts[i] - right * (road.ROAD_WIDTH * 0.5 + APRON + front)
-	var xf := Transform3D(Basis.looking_at(-right, Vector3.UP), pos)   # local +Z (front) faces the road
-	var h: Node3D = (model[0] as PackedScene).instantiate()
-	h.transform = xf
-	add_child(h)
-	Psx.convert_tree(h)
-	for m in h.find_children("light_*", "", true, false):
+	var i: int = world.idx_near(h[0], h[1])
+	var side: float = h[2]
+	var xf: Transform3D = world.place_xf(h[0], i, side, APRON, front)
+	var house: Node3D = (model[0] as PackedScene).instantiate()
+	house.transform = xf
+	add_child(house)
+	Psx.convert_tree(house)
+	for m in house.find_children("light_*", "", true, false):
 		var l := OmniLight3D.new()
 		if String(m.name).begins_with("light_lamp"):
 			l.light_color = Color(1.0, 0.78, 0.5)
@@ -106,18 +104,16 @@ func _place_house(i: int, model: Array, family: String) -> void:
 			l.omni_range = 4.0
 			l.position = Vector3(0, 0, 0.8)
 		l.omni_attenuation = 0.8
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = 80.0
+		l.distance_fade_length = 25.0
 		m.add_child(l)
 	# solid footprint
 	var mid := (front - back) * 0.5   # box centre along local z
 	var cx: float = (model[3] + model[4]) * 0.5
 	var box_xf := Transform3D(xf.basis, xf * Vector3(cx, 0, mid))
 	hazards.add_box(box_xf, Vector2((model[4] - model[3]) * 0.5, (front + back) * 0.5))
-	_houses.append({"zone": _zone_at(i), "i": i, "name": family, "origin": pos})
-
-
-## Positions other things should keep clear of (trees).
-func footprints() -> Array:
-	return _houses.map(func(h): return h["origin"])
+	_houses.append({"zone": world.zone_at(h[0], i, side), "name": h[4], "origin": xf.origin})
 
 
 func _process(dt: float) -> void:
@@ -145,7 +141,7 @@ func _process(dt: float) -> void:
 
 func _go_pickup() -> void:
 	state = State.PICKUP
-	_set_target(_shop_zone, road.SHOP_AT, "the tofu shop", Color(1.0, 0.65, 0.3))
+	_set_target(_shop_zone, "the tofu shop", Color(1.0, 0.65, 0.3))
 	food.clear()
 
 
@@ -168,10 +164,11 @@ func _pick_up() -> void:
 	_house_idx = options[randi() % options.size()]
 	var h: Dictionary = _houses[_house_idx]
 	state = State.DELIVER
-	_set_target(h["zone"], h["i"], "the %s house" % h["name"], Color(0.4, 0.85, 1.0))
+	var where := "the %s" % h["name"] if h["name"].ends_with("Inn") else "the %s house" % h["name"]
+	_set_target(h["zone"], where, Color(0.4, 0.85, 1.0))
 	_t = 0.0
-	_par = _distance_to(h["i"]) / 15.0 + 12.0
-	codec.interrupt("general", "Order up. %s for the %s place. Don't keep them waiting." % [kind.capitalize(), h["name"]])
+	_par = target_distance() * 1.8 / 14.0 + 20.0   # open map roads wind a lot: ~1.8x the straight line
+	codec.interrupt("general", "Order up. %s for %s. Don't keep them waiting." % [kind.capitalize(), where])
 
 
 func _deliver() -> void:
@@ -193,14 +190,13 @@ func _deliver() -> void:
 		bonus_txt = "  (+¥%d quick)" % speed_bonus
 	elif speed_bonus < 0:
 		bonus_txt = "  (¥%d late)" % speed_bonus
-	_show_card("%s HOUSE   %s %s\n\"%s\"\nTip ¥%d%s" % [h["name"].to_upper(), food.kind.to_upper(), FoodBox.STAGES[cond], quote, tip, bonus_txt],
+	_show_card("%s   %s %s\n\"%s\"\nTip ¥%d%s" % [(h["name"] if h["name"].ends_with("Inn") else h["name"] + " house").to_upper(), food.kind.to_upper(), FoodBox.STAGES[cond], quote, tip, bonus_txt],
 		FoodBox.STAGE_COL[cond])
 	_go_pickup()
 
 
-func _set_target(p: Vector3, i: int, label: String, col: Color) -> void:
+func _set_target(p: Vector3, label: String, col: Color) -> void:
 	target = p
-	target_i = i
 	target_name = label
 	_beam.position = p
 	_ring.position = p + Vector3.UP * 0.06
@@ -211,20 +207,13 @@ func _set_target(p: Vector3, i: int, label: String, col: Color) -> void:
 	rm.albedo_color = Color(col.r, col.g, col.b, rm.albedo_color.a)
 
 
-## Metres along the road from the car to sample i (always forward: it's a loop).
-func _distance_to(i: int) -> float:
-	var ci: int = road._nearest(car.position)
-	var steps := posmod(i - ci, road.SAMPLES)
-	return _loop_len * float(steps) / road.SAMPLES
-
-
 ## Straight-line distance from the car to the ring's centre.
 func target_distance() -> float:
 	return Vector2(car.position.x - target.x, car.position.z - target.z).length()
 
 
 func distance_ahead() -> float:
-	return _distance_to(target_i)
+	return target_distance()
 
 
 # ---------------------------------------------------------------- visuals + HUD
@@ -293,6 +282,18 @@ func _hud(layer: CanvasLayer) -> void:
 	_goal.add_theme_constant_override("shadow_offset_x", 1)
 	_goal.add_theme_constant_override("shadow_offset_y", 1)
 	layer.add_child(_goal)
+	_arrow = Label.new()
+	_arrow.position = Vector2(232, 4)
+	_arrow.size = Vector2(16, 16)
+	_arrow.pivot_offset = Vector2(8, 8)
+	_arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_arrow.text = "▲"
+	_arrow.add_theme_font_size_override("font_size", 14)
+	_arrow.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	_arrow.add_theme_constant_override("shadow_offset_x", 1)
+	_arrow.add_theme_constant_override("shadow_offset_y", 1)
+	layer.add_child(_arrow)
 	_tips_label = Label.new()
 	_tips_label.position = Vector2(8, 46)
 	_tips_label.add_theme_font_size_override("font_size", 8)
@@ -335,6 +336,11 @@ func _update_hud(dt: float) -> void:
 		_goal.text = "▶ DELIVER to %s   %d m   %s%s" % [target_name, m, "-" if left < 0 else "", clock]
 	if _hold > 0.0:
 		_goal.text += "   ■ hold..."
+	# arrow at the top: points to the target relative to where the car is facing
+	var to := Vector2(target.x - car.position.x, target.z - car.position.z)
+	var fwd := Vector2(-sin(car.heading), -cos(car.heading))
+	_arrow.rotation = fwd.angle_to(to)
+	_arrow.add_theme_color_override("font_color", Color(1.0, 0.7, 0.35) if state == State.PICKUP else Color(0.45, 0.88, 1.0))
 	_tips_label.text = "TIPS ¥%d   (%d delivered)" % [tips, delivered]
 	if _card_t > 0.0:
 		_card_t -= dt
