@@ -43,8 +43,7 @@ var airborne := false
 var air_time := 0.0
 var _gh_last := 0.0
 var _up := Vector3.UP
-var _land_cool := 0.0
-var no_gas := false                    # tank's dry: the engine won't pull (you can still coast and steer)                  # just landed: let the suspension settle before another hop
+var _land_cool := 0.0                  # just landed: let the suspension settle before another hop
 
 var ai := false                        # demo autopilot drives instead of the player
 var ai_throttle := 0.0
@@ -147,8 +146,6 @@ func _physics_process(dt: float) -> void:
 	else:
 		var g := Terrain.slope(position.x, position.z)
 		f -= SLOPE_PULL * clampf(g.dot(fwd), -0.6, 0.6) * dt   # uphill slows you, downhill pulls
-	if no_gas:
-		throttle = 0.0
 	f += throttle * accel * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
 	if brake > 0.0:
 		if f > 0.5:
