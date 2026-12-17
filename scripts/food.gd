@@ -405,8 +405,21 @@ func _settle_drops() -> void:
 				p.rotation.y = _rng.randf() * TAU
 				_root.add_child(p)
 				_puddles += 1
+				_fade_puddle(p)
 			_drops.erase(b)
 			b.queue_free()
+
+
+## Puddles sit for a few seconds, then shrink into the floor and vanish, so a messy drive
+## doesn't bury the food view. The damage they caused stays counted.
+func _fade_puddle(p: MeshInstance3D) -> void:
+	var full := p.scale
+	var tw := p.create_tween()
+	tw.tween_interval(_rng.randf_range(3.0, 4.5))
+	tw.tween_property(p, "scale", Vector3(full.x * 0.15, 1.0, 0.15), 0.9).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(func():
+		_puddles = maxi(_puddles - 1, 0)
+		p.queue_free())
 
 
 ## Slide a floor point toward the container until a circle of radius r around it is on screen
