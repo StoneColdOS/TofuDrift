@@ -43,7 +43,7 @@ func build() -> void:
 			var cross: float = lerpf(edge, edge - 2.3, float(k) / maxf(spot[2] - 1, 1)) * spot[3]   # taper the lane closed
 			var p: Vector3 = rd.pts[i] + rd.right(i) * cross
 			var cone := _cone_node(orange, white, black)
-			cone.position = p
+			cone.position = Terrain.on(p, 0.02)
 			add_child(cone)
 			_cones.append({"node": cone, "pos": p, "vel": Vector3.ZERO, "spin": Vector3.ZERO, "down": false, "hit": false})
 	var rock_mat := Psx.mat(Color(0.55, 0.52, 0.48), world.TEX_CONCRETE, Vector2(0.5, 0.5), 1.0)
@@ -60,7 +60,7 @@ func build() -> void:
 		sm.rings = 4
 		rock.mesh = sm
 		rock.material_override = rock_mat
-		rock.position = p + Vector3.UP * r * 0.45
+		rock.position = Terrain.on(p, r * 0.45 - 0.1)
 		rock.rotation = Vector3(0.2, float(i), 0.15)
 		add_child(rock)
 		_rocks.append({"pos": p, "r": r * 0.9, "cool": 0.0})
@@ -287,12 +287,13 @@ func _fly_cones(dt: float) -> void:
 		c["vel"].y -= 9.8 * dt
 		c["pos"] += c["vel"] * dt
 		n.rotation += c["spin"] * dt
-		if c["pos"].y < 0.0 and c["vel"].y < 0.0:
-			c["pos"].y = 0.0
+		var gy := Terrain.height(c["pos"].x, c["pos"].z)
+		if c["pos"].y < gy and c["vel"].y < 0.0:
+			c["pos"].y = gy
 			c["vel"] = Vector3(c["vel"].x * 0.55, -c["vel"].y * 0.3, c["vel"].z * 0.55)
 			c["spin"] *= 0.5
 			if c["vel"].length() < 1.0:
 				c["down"] = true
 				n.rotation = Vector3(PI * 0.5, n.rotation.y, 0)
-				c["pos"].y = 0.2
+				c["pos"].y = gy + 0.2
 		n.position = c["pos"]

@@ -68,7 +68,14 @@ func make(control: Array) -> void:
 		pts.append(control[n - 1])
 	samples = pts.size()
 	for i in samples:
-		tangents.append((pts[mini(i + 1, samples - 1)] - pts[maxi(i - 1, 0)]).normalized())
+		var t := pts[mini(i + 1, samples - 1)] - pts[maxi(i - 1, 0)]
+		tangents.append(Vector3(t.x, 0.0, t.z).normalized())   # flat: "right" stays level
+
+
+## Drape the centre line over the terrain (call once Terrain knows the crests).
+func lift() -> void:
+	for i in samples:
+		pts[i] = Terrain.on(pts[i])
 
 
 func right(i: int) -> Vector3:
@@ -82,7 +89,7 @@ func length() -> float:
 
 func _clear(i: int, extra := 6.0) -> bool:
 	for j in keep_clear:
-		if pts[i].distance_to(j) < width * 0.5 + extra:
+		if Vector2(pts[i].x - j.x, pts[i].z - j.z).length() < width * 0.5 + extra:
 			return false
 	return true
 
@@ -153,14 +160,13 @@ func _surface() -> void:
 			var b := a + 1
 			var v0 := a * SPACING / tile
 			var v1 := b * SPACING / tile
-			var y := Vector3.UP * 0.04
-			var al := pts[a] - right(a) * width * 0.5 + y
-			var ar := pts[a] + right(a) * width * 0.5 + y
-			var bl := pts[b] - right(b) * width * 0.5 + y
-			var br := pts[b] + right(b) * width * 0.5 + y
+			var al := Terrain.on(pts[a] - right(a) * width * 0.5, 0.06)
+			var ar := Terrain.on(pts[a] + right(a) * width * 0.5, 0.06)
+			var bl := Terrain.on(pts[b] - right(b) * width * 0.5, 0.06)
+			var br := Terrain.on(pts[b] + right(b) * width * 0.5, 0.06)
 			for v in [[al, Vector2(0, v0)], [bl, Vector2(0, v1)], [ar, Vector2(1, v0)],
 					[ar, Vector2(1, v0)], [bl, Vector2(0, v1)], [br, Vector2(1, v1)]]:
-				st.set_normal(Vector3.UP)
+				st.set_normal(Terrain.smooth_normal(v[0].x, v[0].z))
 				st.set_uv(v[1])
 				st.add_vertex(v[0])
 		_chunk(st, m)
@@ -176,10 +182,10 @@ func _shoulders() -> void:
 		for a in range(s, mini(s + SEGMENT, samples - 1)):
 			var b := a + 1
 			for sd: float in [-1.0, 1.0]:
-				var in_a := pts[a] + right(a) * sd * width * 0.5 + Vector3.UP * 0.03
-				var in_b := pts[b] + right(b) * sd * width * 0.5 + Vector3.UP * 0.03
-				var out_a := in_a + right(a) * sd * shoulder
-				var out_b := in_b + right(b) * sd * shoulder
+				var in_a := Terrain.on(pts[a] + right(a) * sd * width * 0.5, 0.05)
+				var in_b := Terrain.on(pts[b] + right(b) * sd * width * 0.5, 0.05)
+				var out_a := Terrain.on(in_a + right(a) * sd * shoulder, 0.05)
+				var out_b := Terrain.on(in_b + right(b) * sd * shoulder, 0.05)
 				var v0 := a * SPACING / 2.4
 				var v1 := b * SPACING / 2.4
 				var quad := [[in_a, Vector2(0, v0)], [in_b, Vector2(0, v1)], [out_a, Vector2(1, v0)],
@@ -187,7 +193,7 @@ func _shoulders() -> void:
 				if sd < 0.0:
 					quad = [quad[0], quad[2], quad[1], quad[3], quad[5], quad[4]]   # keep faces up
 				for v in quad:
-					st.set_normal(Vector3.UP)
+					st.set_normal(Terrain.smooth_normal(v[0].x, v[0].z))
 					st.set_uv(v[1])
 					st.add_vertex(v[0])
 		_chunk(st, m)
@@ -205,8 +211,8 @@ func _rail() -> void:
 			if not has_rail(a) or not has_rail(b):
 				continue
 			any = true
-			var pa := pts[a] + right(a) * off * rail_side
-			var pb := pts[b] + right(b) * off * rail_side
+			var pa := Terrain.on(pts[a] + right(a) * off * rail_side)
+			var pb := Terrain.on(pts[b] + right(b) * off * rail_side)
 			var n := -right(a) * rail_side
 			var u0 := a * SPACING / 1.2
 			var u1 := b * SPACING / 1.2
@@ -243,15 +249,15 @@ func _rail() -> void:
 
 func _walls() -> void:
 	var off := width * 0.5 + 2.6
-	var h := 3.6
+	var h := 4.4
 	for w in wall_ranges:
 		var side: float = w[2]
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for a in range(w[0], mini(w[1], samples - 1)):
 			var b := a + 1
-			var pa := pts[a] + right(a) * off * side
-			var pb := pts[b] + right(b) * off * side
+			var pa := Terrain.on(pts[a] + right(a) * off * side, -0.8)   # footing buried in the bank
+			var pb := Terrain.on(pts[b] + right(b) * off * side, -0.8)
 			var n := -right(a) * side   # faces the road
 			var u0 := a * SPACING / h
 			var u1 := b * SPACING / h
@@ -279,7 +285,7 @@ func _lamps() -> void:
 			continue
 		var side := right(i) * sd
 		var g := Node3D.new()
-		g.position = pts[i] + side * (width * 0.5 + 1.4)
+		g.position = Terrain.on(pts[i] + side * (width * 0.5 + 1.4), -0.1)
 		g.rotation.y = atan2(side.x, side.z)   # local -Z points at the road
 		var pole := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
@@ -360,7 +366,7 @@ func _chevrons() -> void:
 		var off := width * 0.5 + (1.0 if outside.dot(right(i) * rail_side) <= 0.0 else 1.25)
 		var mi := MeshInstance3D.new()
 		mi.mesh = board
-		mi.position = pts[i] + outside * off + Vector3.UP * 1.05
+		mi.position = Terrain.on(pts[i] + outside * off, 1.05)
 		mi.rotation.y = atan2(-outside.x, -outside.z)          # +Z faces the road
 		var basis_x := Vector3(cos(mi.rotation.y), 0.0, -sin(mi.rotation.y))
 		mi.material_override = _chev_mats[0] if basis_x.dot(tangents[i]) > 0.0 else _chev_mats[1]

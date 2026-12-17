@@ -33,6 +33,17 @@ var drift_amount := 0.0
 var heat := 0.0                        # 0..1, builds while sliding fast, fades when you grip up
 
 signal heat_maxed
+signal landed(strength: float)         # came down from a hop: closing speed in m/s
+
+const GRAVITY := 13.0                  # arcade gravity in the air: short, punchy hops
+const SLOPE_PULL := 8.5                # how hard hills slow you / speed you up (m/s^2 at 100%)
+
+var y_vel := 0.0
+var airborne := false
+var air_time := 0.0
+var _gh_last := 0.0
+var _up := Vector3.UP
+var _land_cool := 0.0                  # just landed: let the suspension settle before another hop
 
 var ai := false                        # demo autopilot drives instead of the player
 var ai_throttle := 0.0
@@ -89,6 +100,11 @@ func place(xform: Transform3D) -> void:
 	position = xform.origin
 	var fwd := -xform.basis.z
 	heading = atan2(-fwd.x, -fwd.z)
+	position.y = _ground()
+	_gh_last = position.y
+	y_vel = 0.0
+	airborne = false
+	_up = _ground_up()
 	rotation = Vector3(0, heading, 0)
 	vel = Vector2.ZERO
 	yaw_rate = 0.0
@@ -123,6 +139,13 @@ func _physics_process(dt: float) -> void:
 		# the slide follows your steering: keep turning to hold it, counter-steer to catch it
 		drift = clampf(drift + steer * _auto * 0.4, -1.0, 1.0)
 
+	var flying := airborne and air_time > 0.08
+	if flying:
+		throttle = 0.0
+		brake = 0.0
+	else:
+		var g := Terrain.slope(position.x, position.z)
+		f -= SLOPE_PULL * clampf(g.dot(fwd), -0.6, 0.6) * dt   # uphill slows you, downhill pulls
 	f += throttle * accel * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
 	if brake > 0.0:
 		if f > 0.5:
@@ -133,10 +156,13 @@ func _physics_process(dt: float) -> void:
 	f = clampf(f, -reverse_max, max_speed)
 
 	drift_amount = lerpf(drift_amount, absf(drift), 1.0 - exp(-5.0 * dt))
-	l = move_toward(l, 0.0, lerpf(grip, drift_grip, drift_amount) * dt)
+	if not flying:   # no tyres on the road, no grip
+		l = move_toward(l, 0.0, lerpf(grip, drift_grip, drift_amount) * dt)
 
 	var speed_factor := clampf(absf(f) / 10.0, 0.0, 1.0) * (1.0 if f >= 0.0 else -1.0)
 	var target_yaw := (steer * steer_rate + drift * drift_rate) * speed_factor
+	if flying:
+		target_yaw *= 0.3   # a little air control
 	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-6.0 * dt))
 
 	vel = fwd * f + right * l
@@ -144,7 +170,8 @@ func _physics_process(dt: float) -> void:
 	position += Vector3(vel.x, 0.0, vel.y) * dt
 	if absf(position.x) > 600.0 or position.z < -1080.0 or position.z > 420.0:   # left the map
 		place(reset_hook.call() if reset_hook.is_valid() else _spawn)
-	rotation.y = heading
+		return
+	_vertical(dt, absf(f))
 	speed = f
 	slip = l
 	if absf(f) > 10.0 and (absf(l) > 1.2 or drift_amount > 0.4):
@@ -156,6 +183,65 @@ func _physics_process(dt: float) -> void:
 		heat = 0.35
 		heat_maxed.emit()
 	_animate(dt, steer, f, l)
+
+
+## Height: stick to the ground unless it drops away faster than gravity can follow (a crest at
+## speed), then fly a short arc and land. Orientation follows the ground under the four wheels.
+func _vertical(dt: float, fwd_speed: float) -> void:
+	var gh := _ground()
+	var vy_ground := (gh - _gh_last) / dt
+	_gh_last = gh
+	_land_cool -= dt
+	if airborne:
+		y_vel -= GRAVITY * dt
+		position.y += y_vel * dt
+		air_time += dt
+		if position.y <= gh:
+			var impact := vy_ground - y_vel
+			position.y = gh
+			airborne = false
+			y_vel = vy_ground
+			_land_cool = 0.25
+			if impact > 1.5 and air_time > 0.1:
+				landed.emit(impact)
+	elif fwd_speed > 12.0 and _land_cool <= 0.0 and vy_ground < y_vel - GRAVITY * dt - 0.12:
+		# the ground fell away faster than we can fall (a crest at speed): keep our upward speed and fly
+		airborne = true
+		air_time = 0.0
+		position.y += y_vel * dt - 0.5 * GRAVITY * dt * dt
+		y_vel -= GRAVITY * dt
+	else:
+		position.y = gh
+		y_vel = vy_ground
+	var want := _ground_up() if not airborne else _up.rotated(Vector3(cos(heading), 0, -sin(heading)), -0.25 * dt)
+	_up = _up.lerp(want, 1.0 - exp(-(14.0 if not airborne else 3.0) * dt)).normalized()
+	var fwd := Vector3(-sin(heading), 0.0, -cos(heading))
+	var back := -(fwd - _up * fwd.dot(_up)).normalized()
+	transform.basis = Basis(_up.cross(back).normalized(), _up, back)
+
+
+## Ground under the car: the average under the four wheels (soaks up small lumps like suspension).
+func _ground() -> float:
+	var fwd := Vector2(-sin(heading), -cos(heading))
+	var rt := Vector2(cos(heading), -sin(heading))
+	var p := Vector2(position.x, position.z)
+	var h := 0.0
+	for o in [fwd * 1.25 + rt * 0.75, fwd * 1.25 - rt * 0.75, -fwd * 1.25 + rt * 0.75, -fwd * 1.25 - rt * 0.75]:
+		h += Terrain.height(p.x + o.x, p.y + o.y)
+	return h * 0.25
+
+
+func _ground_up() -> Vector3:
+	var fwd := Vector2(-sin(heading), -cos(heading))
+	var rt := Vector2(cos(heading), -sin(heading))
+	var p := Vector2(position.x, position.z)
+	var hf := Terrain.height(p.x + fwd.x * 1.25, p.y + fwd.y * 1.25)
+	var hb := Terrain.height(p.x - fwd.x * 1.25, p.y - fwd.y * 1.25)
+	var hr := Terrain.height(p.x + rt.x * 0.75, p.y + rt.y * 0.75)
+	var hl := Terrain.height(p.x - rt.x * 0.75, p.y - rt.y * 0.75)
+	var F := Vector3(fwd.x * 2.5, hf - hb, fwd.y * 2.5)
+	var R := Vector3(rt.x * 1.5, hr - hl, rt.y * 1.5)
+	return R.cross(F).normalized()
 
 
 func _animate(dt: float, steer: float, f: float, l: float) -> void:

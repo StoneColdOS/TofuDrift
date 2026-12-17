@@ -24,6 +24,7 @@ func _physics_process(dt: float) -> void:
 	if move.length() > 3.0:
 		dir = (car_fwd * 0.35 + move.normalized() * 0.65).normalized()
 	var desired := target.global_position - dir * distance + Vector3.UP * height
+	desired.y = maxf(desired.y, Terrain.height(desired.x, desired.z) + 1.3)   # never inside a hill
 	if "--cam=side" in OS.get_cmdline_user_args():   # capture-only: beauty shot through the driver's window
 		var right := Vector3(cos(h), 0.0, -sin(h))
 		global_position = target.global_position + right * 2.6 + car_fwd * 0.4 + Vector3.UP * 1.25

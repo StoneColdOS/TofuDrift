@@ -112,6 +112,12 @@ func _layout() -> void:
 		{"width": 9.0, "rail_side": 1.0, "lamp_side": -1.0, "lamp_every": 18})
 	_road("farm", [J.sw, Vector3(-55, 0, 140), Vector3(-120, 0, 210), Vector3(-190, 0, 240), Vector3(-260, 0, 228)],
 		{"width": 6.5, "shoulder": 0.0, "surface": "gravel", "lamp_side": 0.0, "chevrons": false})
+	_crests()
+	Terrain.build_masks(roads.values(), roads.river, RIVER_NEAR + roads.river.width * 0.5, RIVER_FAR + roads.river.width * 0.5)
+	for k in junctions.size():
+		junctions[k] = Terrain.on(junctions[k])
+	for r: Road in roads.values():
+		r.lift()
 	for r in roads.values():
 		add_child(r)
 		r.build()
@@ -130,6 +136,36 @@ func _layout() -> void:
 		demo_tan.append((demo_pts[(i + 1) % n] - demo_pts[(i - 1 + n) % n]).normalized())
 
 
+## Crests: smooth humps across a few straights. Hit one fast and the car hops; take it slow and
+## it's just a bump. [road, fraction along it, height (m)]. Kept away from junctions and houses.
+const CRESTS := [["farm", 0.35, 2.6], ["farm", 0.65, 2.8], ["farm", 0.93, 2.2],
+	["river", 0.1, 2.2], ["river", 0.27, 2.6], ["river", 0.58, 2.4], ["river", 0.85, 2.0],
+	["lane", 0.25, 1.6], ["summit", 0.7, 2.2], ["pass", 0.04, 1.8]]
+const CREST_SIGMA := 5.5
+const RIVER_NEAR := 9.0             # water band beside the river road, from its edge
+const RIVER_FAR := 54.0
+
+
+func _crests() -> void:
+	Terrain.crests.clear()
+	var avoid: Array[Vector3] = junctions.duplicate()
+	for h in Delivery.HOUSES:
+		avoid.append(h[1])
+	avoid.append(Vector3(-55, 0, 0))   # tofu shop
+	for sp in SHOPS:
+		avoid.append(sp[1])
+	for c in CRESTS:
+		var r: Road = roads[c[0]]
+		var i := int(r.samples * float(c[1]))
+		var p := r.pts[i]
+		var ok := true
+		for a in avoid:
+			if Vector2(p.x - a.x, p.z - a.z).length() < 30.0:
+				ok = false
+		if ok:
+			Terrain.crests.append([Vector2(p.x, p.z), float(c[2]), CREST_SIGMA])
+
+
 ## Closest road point to p: {road, i, cross (+ = right of centre), dist, pad (on a junction)}.
 func nearest(p: Vector3) -> Dictionary:
 	var best_r: Road = null
@@ -137,13 +173,13 @@ func nearest(p: Vector3) -> Dictionary:
 	var bd := INF
 	for r: Road in roads.values():
 		for i in range(0, r.samples, 3):
-			var d := p.distance_squared_to(r.pts[i])
+			var d := _flat_d2(p, r.pts[i])
 			if d < bd:
 				bd = d
 				best_r = r
 				best_i = i
 	for i in range(maxi(best_i - 3, 0), mini(best_i + 4, best_r.samples)):
-		var d := p.distance_squared_to(best_r.pts[i])
+		var d := _flat_d2(p, best_r.pts[i])
 		if d <= bd:
 			bd = d
 			best_i = i
@@ -151,8 +187,14 @@ func nearest(p: Vector3) -> Dictionary:
 	for j in junctions:
 		if Vector2(p.x - j.x, p.z - j.z).length() < PAD_R:
 			pad = true
-	return {"road": best_r, "i": best_i, "cross": (p - best_r.pts[best_i]).dot(best_r.right(best_i)),
+	var off := p - best_r.pts[best_i]
+	off.y = 0.0
+	return {"road": best_r, "i": best_i, "cross": off.dot(best_r.right(best_i)),
 		"dist": sqrt(bd), "pad": pad}
+
+
+static func _flat_d2(a: Vector3, b: Vector3) -> float:
+	return (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)
 
 
 func on_pavement(p: Vector3) -> bool:
@@ -166,7 +208,7 @@ func idx_near(road_name: String, p: Vector3) -> int:
 	var best := 0
 	var bd := INF
 	for i in r.samples:
-		var d := p.distance_squared_to(r.pts[i])
+		var d := _flat_d2(p, r.pts[i])
 		if d < bd:
 			bd = d
 			best = i
@@ -179,6 +221,12 @@ func place_xf(road_name: String, i: int, side: float, apron: float, front: float
 	var r: Road = roads[road_name]
 	var d := r.right(i) * side
 	var pos := r.pts[i] + d * (r.width * 0.5 + apron + front)
+	# sit it on the lowest ground under its footprint: the uphill side digs in, nothing floats
+	var low := INF
+	for k in 9:
+		var o := Vector3.ZERO if k == 0 else Vector3(cos(k * TAU / 8.0), 0, sin(k * TAU / 8.0)) * 4.2
+		low = minf(low, Terrain.height(pos.x + o.x, pos.z + o.z))
+	pos.y = minf(low, Terrain.smooth_h(r.pts[i].x, r.pts[i].z) + 0.05) - 0.08
 	buildings.append(pos)
 	return Transform3D(Basis.looking_at(d, Vector3.UP), pos)
 
@@ -186,7 +234,7 @@ func place_xf(road_name: String, i: int, side: float, apron: float, front: float
 ## Ground point on the apron in front of a building (delivery ring).
 func zone_at(road_name: String, i: int, side: float) -> Vector3:
 	var r: Road = roads[road_name]
-	return r.pts[i] + r.right(i) * side * (r.width * 0.5 + 0.6)
+	return Terrain.on(r.pts[i] + r.right(i) * side * (r.width * 0.5 + 0.6))
 
 
 # ---------------------------------------------------------------- frame
@@ -213,8 +261,8 @@ func _feed_food(dt: float) -> void:
 	_food.feed(Vector2(a.dot(right), a.dot(fwd)), dt)
 	# off the tarmac: gravel and grass rumble shakes it up
 	if absf(car.speed) > 6.0 and not on_pavement(car.position):
-		_food.bump(dt * 0.06)
-		_cam.shake(0.15)
+		_food.bump(dt * 0.04)
+		_cam.shake(0.08)
 
 
 ## Give the debug overlay handles to everything it can switch off (built by now).
@@ -255,7 +303,7 @@ func _autopilot() -> void:
 	var best := 0
 	var bd := INF
 	for i in range(0, n, 2):
-		var d := car.position.distance_squared_to(demo_pts[i])
+		var d := _flat_d2(car.position, demo_pts[i])
 		if d < bd:
 			bd = d
 			best = i
@@ -265,7 +313,7 @@ func _autopilot() -> void:
 	var rgt := Vector3(-demo_tan[best].z, 0, demo_tan[best].x)
 	var path_h: float = heading_at.call(best + 3)
 	var bend := wrapf(heading_at.call(best + 18) - heading_at.call(best + 2), -PI, PI)
-	var cross := (car.position - demo_pts[best]).dot(rgt)
+	var cross := (car.position - demo_pts[best]).dot(rgt)   # rgt is level, so height doesn't count
 	if absf(cross) > 12.0:   # demo only: put it back on the road if it ever leaves
 		car.place(Transform3D(Basis.looking_at(demo_tan[best], Vector3.UP), demo_pts[best]))
 		return
@@ -351,18 +399,58 @@ func _environment() -> void:
 	add_child(moon)
 
 
+## The land: a height grid (Terrain.height) cut into tiles, so far tiles drop out on the handheld.
+## It dips a little under the tarmac (roads are draped on top) and under the river.
+const GROUND_STEP := 5.0
+const GROUND_TILE := 24             # cells per tile side (120 m)
+
+
 func _ground() -> void:
-	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(1300, 1500)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.position = Vector3(0, 0, -330)
-	var gm := Psx.mat(Color(0.75, 0.8, 0.75), TEX_GRASS, Vector2(325, 375), 1.0)   # ~4 m tiles
+	var gm := Psx.mat(Color(0.75, 0.8, 0.75), TEX_GRASS, Vector2.ONE, 1.0)   # UVs in 4 m tiles
 	gm.set_shader_parameter("grid_size", 8.0)
-	# No PS1 vertex snap on the ground: it's one huge quad, and snapping its far corners warps it.
 	gm.set_shader_parameter("snap", false)
-	mi.material_override = gm
-	add_child(mi)
+	var nx := int(Terrain.MAP_SIZE.x / GROUND_STEP) + 1
+	var nz := int(Terrain.MAP_SIZE.y / GROUND_STEP) + 1
+	var hs := PackedFloat32Array()
+	hs.resize(nx * nz)
+	for gz in nz:
+		for gx in nx:
+			var x := Terrain.MAP_MIN.x + gx * GROUND_STEP
+			var z := Terrain.MAP_MIN.y + gz * GROUND_STEP
+			var h := Terrain.height(x, z)
+			var e := Terrain.edge_dist(x, z)
+			h -= 0.45 * (1.0 - clampf((e - 0.5) / 2.5, 0.0, 1.0))   # tuck under the tarmac
+			if Terrain.in_water(x, z):
+				h -= 1.0
+			hs[gz * nx + gx] = h
+	var ns := PackedVector3Array()
+	ns.resize(nx * nz)
+	for gz in nz:
+		for gx in nx:
+			var l := hs[gz * nx + maxi(gx - 1, 0)]
+			var r := hs[gz * nx + mini(gx + 1, nx - 1)]
+			var u := hs[maxi(gz - 1, 0) * nx + gx]
+			var d := hs[mini(gz + 1, nz - 1) * nx + gx]
+			ns[gz * nx + gx] = Vector3(l - r, 2.0 * GROUND_STEP, u - d).normalized()
+	for tz in range(0, nz - 1, GROUND_TILE):
+		for tx in range(0, nx - 1, GROUND_TILE):
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for gz in range(tz, mini(tz + GROUND_TILE, nz - 1)):
+				for gx in range(tx, mini(tx + GROUND_TILE, nx - 1)):
+					var quad := [Vector2i(gx, gz), Vector2i(gx, gz + 1), Vector2i(gx + 1, gz),
+						Vector2i(gx + 1, gz), Vector2i(gx, gz + 1), Vector2i(gx + 1, gz + 1)]
+					for c: Vector2i in quad:
+						var x := Terrain.MAP_MIN.x + c.x * GROUND_STEP
+						var z := Terrain.MAP_MIN.y + c.y * GROUND_STEP
+						st.set_normal(ns[c.y * nx + c.x])
+						st.set_uv(Vector2(x, z) / 4.0)
+						st.add_vertex(Vector3(x, hs[c.y * nx + c.x], z))
+			var mi := MeshInstance3D.new()
+			mi.mesh = st.commit()
+			mi.material_override = gm
+			mi.visibility_range_end = 340.0
+			add_child(mi)
 
 
 ## Dark water beside the river road (the rail side), just far enough out to read as a river at night.
@@ -374,13 +462,13 @@ func _river() -> void:
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for a in range(s, mini(s + Road.SEGMENT, r.samples - 1)):
 			var b := a + 1
-			var near := r.width * 0.5 + 9.0
-			var far := near + 45.0
-			var y := Vector3.UP * 0.02
-			var ia := r.pts[a] + r.right(a) * near + y
-			var ib := r.pts[b] + r.right(b) * near + y
-			var oa := r.pts[a] + r.right(a) * far + y
-			var ob := r.pts[b] + r.right(b) * far + y
+			var near := r.width * 0.5 + RIVER_NEAR + 1.0
+			var far := r.width * 0.5 + RIVER_FAR - 1.0
+			# the river runs down the valley beside the road: its surface follows the land, a bit below
+			var ia := Terrain.on(r.pts[a] + r.right(a) * near, -0.45)
+			var ib := Terrain.on(r.pts[b] + r.right(b) * near, -0.45)
+			var oa := Terrain.on(r.pts[a] + r.right(a) * far, -0.45)
+			var ob := Terrain.on(r.pts[b] + r.right(b) * far, -0.45)
 			for v in [ia, oa, ib, ib, oa, ob]:
 				st.set_normal(Vector3.UP)
 				st.add_vertex(v)
@@ -394,17 +482,25 @@ func _river() -> void:
 ## Plain asphalt discs where roads meet, laid over the joins so no lines cross the junction.
 func _pads() -> void:
 	var m := Road.mat("asphalt")
-	var disc := CylinderMesh.new()
-	disc.top_radius = PAD_R
-	disc.bottom_radius = PAD_R
-	disc.height = 0.02
-	disc.radial_segments = 18
-	disc.rings = 1
 	for j in junctions:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var ring := func(rad: float, a: float) -> Vector3:
+			return Terrain.on(j + Vector3(cos(a), 0, sin(a)) * rad, 0.075)
+		for k in 20:
+			var a0 := k * TAU / 20.0
+			var a1 := (k + 1) * TAU / 20.0
+			var c := Terrain.on(j, 0.075)
+			var tri := [c, ring.call(PAD_R * 0.5, a1), ring.call(PAD_R * 0.5, a0),
+				ring.call(PAD_R * 0.5, a0), ring.call(PAD_R * 0.5, a1), ring.call(PAD_R, a0),
+				ring.call(PAD_R, a0), ring.call(PAD_R * 0.5, a1), ring.call(PAD_R, a1)]
+			for v: Vector3 in tri:
+				st.set_normal(Terrain.smooth_normal(v.x, v.z))
+				st.set_uv(Vector2(v.x, v.z) / 8.0)
+				st.add_vertex(v)
 		var mi := MeshInstance3D.new()
-		mi.mesh = disc
+		mi.mesh = st.commit()
 		mi.material_override = m
-		mi.position = j + Vector3.UP * 0.045
 		add_child(mi)
 
 
@@ -509,12 +605,16 @@ func _radio(dt: float) -> void:
 	if car.heat > 0.5:
 		_say_once("tires", "general", "Easy on the tires! Those aren't free.")
 		_say_once("tires_reply", "monkey", "Put it on my tab.")
-	if car.position.distance_to(Vector3(-170, 0, -240)) < 45.0:
+	if _flat(car.position, Vector3(-170, 0, -240)) < 45.0:
 		_say_once("ridge", "general", "Courier. Stay off the ridge road tonight.")
-	if car.position.distance_to(Vector3(-190, 0, -640)) < 45.0:
+	if _flat(car.position, Vector3(-190, 0, -640)) < 45.0:
 		_say_once("ridge2", "captain", "You didn't hear that from us.")
-	if car.position.distance_to(Vector3(265, 0, -250)) < 45.0:
+	if _flat(car.position, Vector3(265, 0, -250)) < 45.0:
 		_say_once("river", "captain", "River road's the long way. Your call, hotshot.")
+
+
+static func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
 func _say_once(key: String, who: String, line: String) -> void:
@@ -584,19 +684,18 @@ func _trees() -> void:
 		for dx in [-1, 0, 1]:
 			for dz in [-1, 0, 1]:
 				for e in grid.get(key + Vector2i(dx, dz), []):
-					if p.distance_to(e[0]) < e[1]:
+					if Vector2(p.x - e[0].x, p.z - e[0].z).length() < e[1]:
 						bad = true
 		if bad:
 			continue
 		for b in buildings:
-			if p.distance_to(b) < 11.0:
+			if Vector2(p.x - b.x, p.z - b.z).length() < 11.0:
 				bad = true
 		if bad:
 			continue
-		var n := _nearest_on(river, p)
-		var c := (p - river.pts[n]).dot(river.right(n))
-		if c > 6.0 and c < 60.0 and p.distance_to(river.pts[n]) < 62.0:   # that's the river
-			continue
+		if Terrain.in_water(p.x, p.z) or Terrain.in_water(p.x + 3.0, p.z) or Terrain.in_water(p.x - 3.0, p.z):
+			continue   # that's the river
+		p.y = Terrain.height(p.x, p.z) - 0.2
 		var sc := rng.randf_range(0.7, 1.8)
 		var xf := Transform3D(Basis().scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.4), sc)), p + Vector3.UP * 3.4 * sc)
 		var tk := Vector2i(floori(p.x / tile), floori(p.z / tile))
@@ -654,12 +753,20 @@ func _spawn_car() -> void:
 	var i := idx_near("main", Vector3(-78, 0, 0))
 	car.place(Transform3D(Basis.looking_at(r.tangents[i], Vector3.UP), r.pts[i]))
 	car.reset_hook = _reset_spot
+	car.landed.connect(_on_landed)
 	var cam := ChaseCam.new()
 	cam.far = 1000.0
 	cam.target = car
 	add_child(cam)
 	cam.make_current()
 	_cam = cam
+
+
+## Coming down from a hop: the order bounces (a small hop is a giggle, a big one hurts).
+func _on_landed(strength: float) -> void:
+	_cam.shake(clampf(strength * 0.05, 0.08, 0.45))
+	if _food.visible:
+		_food.hit(clampf((strength - 1.5) / 7.0, 0.08, 0.8))
 
 
 ## Reset (Y / R): back onto the nearest road, pointing the way you were roughly going.
