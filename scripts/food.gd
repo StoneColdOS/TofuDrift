@@ -46,6 +46,9 @@ var _home := {}                 # item -> packed position
 var _grains := 0
 var _puddles := 0
 var _drops: Array[RigidBody3D] = []
+var _pools: Array = []           # live puddles: [MeshInstance3D, radius, fade tween]
+var _splash: Array = []          # little splash droplets: [MeshInstance3D, velocity, life]
+const PUDDLE := preload("res://shaders/puddle.gdshader")
 var _level := LEVEL_FULL
 var _tilt := Vector2.ZERO       # broth surface tilt (rad), spring driven
 var _tilt_v := Vector2.ZERO
@@ -143,6 +146,8 @@ func clear() -> void:
 		_root = null
 	_items.clear()
 	_drops.clear()
+	_puffs.clear()
+	_splash.clear()
 	_broth = null
 	_container = null
 	damage = 0.0
@@ -237,6 +242,11 @@ func new_order(what: String) -> void:
 	_cam.fov = 30.0 if kind == "bento" else 32.0
 	_cam.position = _cam_home
 	_cam.look_at(Vector3(0, 2.5 if kind == "ramen" else 0.5, 0.8))
+	_splash.clear()
+	_puffs.clear()
+	_pools.clear()
+	if kind == "ramen":
+		_make_steam()
 	_label.text = ("BENTO" if kind == "bento" else "RAMEN") + "  " + STAGES[0]
 	_label.add_theme_color_override("font_color", STAGE_COL[0])
 
@@ -303,6 +313,8 @@ func feed(accel: Vector2, dt: float) -> void:
 	_shake = move_toward(_shake, 0.0, dt * 3.0)
 	_cam.position = _cam_home + Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), 0) * _shake * 0.35
 	_settle_drops()
+	_update_splash(dt)
+	_update_steam()
 	_measure()
 
 
@@ -390,36 +402,172 @@ func _settle_drops() -> void:
 			_drops.erase(b)
 			continue
 		if b.global_position.y < 0.6 and b.linear_velocity.length() < 6.0:
-			if _puddles < 40:
+			var r := _rng.randf_range(0.9, 1.9)
+			var spot := _in_frame(Vector3(b.global_position.x, 0.03 + _puddles * 0.002, b.global_position.z), r * 1.8)
+			var pool := _pool_near(spot)
+			if not pool.is_empty():
+				# lands in an existing puddle: it spreads a little wider instead of stacking a new blob
+				var pm2: MeshInstance3D = pool[0]
+				pm2.scale = Vector3(minf(pm2.scale.x * 1.1, 2.6), 1.0, minf(pm2.scale.z * 1.1, 1.9))
+				pool[1] = pool[1] * 1.1
+				_fade_puddle(pm2, pool)
+				_splash_at(pm2.position, b.linear_velocity.length())
+			elif _puddles < 24:
 				var p := MeshInstance3D.new()
-				var cm := CylinderMesh.new()
-				var r := _rng.randf_range(0.8, 1.7)
-				cm.top_radius = r
-				cm.bottom_radius = r
-				cm.height = 0.05
-				cm.radial_segments = 10
-				p.mesh = cm
-				p.material_override = Psx.mat(Color(0.7, 0.57, 0.4), null, Vector2.ONE, 0.1)
-				p.position = _in_frame(Vector3(b.global_position.x, 0.03, b.global_position.z), r * 1.8)
-				p.scale = Vector3(_rng.randf_range(1.0, 1.8), 1, 1)
+				var qm := PlaneMesh.new()
+				qm.size = Vector2(r * 2.6, r * 2.6)
+				p.mesh = qm
+				var pm := ShaderMaterial.new()
+				pm.shader = PUDDLE
+				pm.set_shader_parameter("seed", _rng.randf() * 100.0)
+				pm.set_shader_parameter("broth", Color(0.72, 0.56, 0.36).lerp(Color(0.62, 0.48, 0.3), _rng.randf()))
+				p.material_override = pm
+				p.position = spot
+				p.scale = Vector3(_rng.randf_range(1.0, 1.5), 1, 1)
 				p.rotation.y = _rng.randf() * TAU
 				_root.add_child(p)
 				_puddles += 1
-				_fade_puddle(p)
+				var spread := p.create_tween()
+				spread.tween_method(func(v: float): pm.set_shader_parameter("spread", v), 0.0, 1.0, 0.25).set_ease(Tween.EASE_OUT)
+				_splash_at(p.position, b.linear_velocity.length())
+				var entry := [p, r * maxf(p.scale.x, 1.0), null]
+				_pools.append(entry)
+				_fade_puddle(p, entry)
 			_drops.erase(b)
 			b.queue_free()
 
 
+## A drop hits the floor: a ring of tiny droplets jumps out and falls back.
+func _splash_at(pos: Vector3, speed: float) -> void:
+	var n := _rng.randi_range(5, 8)
+	for k in n:
+		if _splash.size() > 60:
+			return
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = _rng.randf_range(0.1, 0.2)
+		sm.height = sm.radius * 2.0
+		sm.radial_segments = 6
+		sm.rings = 3
+		mi.mesh = sm
+		mi.material_override = SPLASH_MAT
+		mi.position = pos + Vector3.UP * 0.1
+		_root.add_child(mi)
+		var a := k / float(n) * TAU + _rng.randf_range(-0.3, 0.3)
+		var out := _rng.randf_range(4.0, 9.0) * clampf(speed / 6.0, 0.6, 1.4)
+		_splash.append([mi, Vector3(cos(a) * out, _rng.randf_range(5.0, 10.0), sin(a) * out), 0.0])
+
+
+static var SPLASH_MAT: Material = _splash_mat()
+
+
+static func _splash_mat() -> Material:
+	var m := Psx.mat(Color(0.78, 0.62, 0.4), null, Vector2.ONE, 0.08)
+	m.set_shader_parameter("emission", Color(1.0, 0.9, 0.7))
+	m.set_shader_parameter("emission_energy", 0.15)
+	return m
+
+
+func _update_splash(dt: float) -> void:
+	for s in _splash.duplicate():
+		var mi: MeshInstance3D = s[0]
+		if not is_instance_valid(mi):
+			_splash.erase(s)
+			continue
+		s[2] += dt
+		s[1].y -= 40.0 * dt
+		mi.position += s[1] * dt
+		mi.scale = Vector3.ONE * clampf(1.0 - s[2] * 1.6, 0.05, 1.0)
+		if mi.position.y < 0.05 or s[2] > 0.6:
+			mi.queue_free()
+			_splash.erase(s)
+
+
+## Steam off the hot broth: soft puffs that rise, swell and fade, leaning with the car's
+## pushes, thinning out as the bowl empties. Plain billboards (additive, so they read in the
+## see-through food view), animated by hand.
+const STEAM_PUFFS := 12
+const STEAM_LIFE := 1.7
+var _puffs: Array = []           # [MeshInstance3D, StandardMaterial3D, age, start xz]
+var _steam_k := 1.0
+
+
+func _make_steam() -> void:
+	_puffs.clear()
+	var soft := GradientTexture2D.new()
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(1.0, 0.5)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	soft.gradient = g
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1, 1)
+	for k in STEAM_PUFFS:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		m.billboard_keep_scale = true
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		m.no_depth_test = false
+		m.albedo_texture = soft
+		m.albedo_color = Color(0, 0, 0)
+		var mi := MeshInstance3D.new()
+		mi.mesh = quad
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_root.add_child(mi)
+		var start := Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 6.0)
+		_puffs.append([mi, m, float(k) / STEAM_PUFFS * STEAM_LIFE, start])
+
+
+func _update_steam() -> void:
+	if _puffs.is_empty() or not is_instance_valid(_puffs[0][0]):
+		return
+	var dt := get_physics_process_delta_time()
+	var full := clampf((_level - LEVEL_MIN) / (LEVEL_FULL - LEVEL_MIN), 0.0, 1.0)
+	_steam_k = lerpf(0.35, 1.0, full) * (0.25 if _burst_done else 1.0)
+	var lean := (Vector2(-_acc.x, _acc.y) * 0.4).limit_length(3.0)
+	for p in _puffs:
+		p[2] += dt
+		if p[2] > STEAM_LIFE:
+			p[2] -= STEAM_LIFE
+			p[3] = Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(0.0, 6.0)
+		var t: float = p[2] / STEAM_LIFE
+		var mi: MeshInstance3D = p[0]
+		var rise := t * 6.0
+		var sway := sin(t * 5.0 + p[3].x) * 0.6
+		mi.position = Vector3(p[3].x + sway + lean.x * t * t * 2.0, _level + 0.8 + rise, p[3].y + lean.y * t * t * 2.0)
+		mi.scale = Vector3.ONE * lerpf(2.5, 6.5, t)
+		var a := smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.5, 1.0, t)) * 0.22 * _steam_k
+		p[1].albedo_color = Color(a, a, a * 1.04)
+
+
 ## Puddles sit for a few seconds, then shrink into the floor and vanish, so a messy drive
 ## doesn't bury the food view. The damage they caused stays counted.
-func _fade_puddle(p: MeshInstance3D) -> void:
+func _fade_puddle(p: MeshInstance3D, entry: Array) -> void:
+	if entry[2] and entry[2].is_valid():
+		entry[2].kill()   # topped up: start the clock again
 	var full := p.scale
 	var tw := p.create_tween()
+	entry[2] = tw
 	tw.tween_interval(_rng.randf_range(3.0, 4.5))
-	tw.tween_property(p, "scale", Vector3(full.x * 0.15, 1.0, 0.15), 0.9).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_property(p, "scale", Vector3(full.x * 0.15, 1.0, full.z * 0.15), 0.9).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_callback(func():
 		_puddles = maxi(_puddles - 1, 0)
+		_pools.erase(entry)
 		p.queue_free())
+
+
+func _pool_near(at: Vector3) -> Array:
+	for e in _pools:
+		var n: MeshInstance3D = e[0]
+		if is_instance_valid(n) and Vector2(n.position.x - at.x, n.position.z - at.z).length() < e[1] * 2.2:
+			return e
+	return []
 
 
 ## Slide a floor point toward the container until a circle of radius r around it is on screen
