@@ -3,10 +3,14 @@
 extends Node
 
 ## Internal render sizes (16:9). The picture is scaled up to the screen with hard pixels.
+## Default is 1280x720 smooth. Retro mode drops to 640x360 with PS1 wobble and no edge smoothing.
 const RESOLUTIONS: Array[Vector2i] = [Vector2i(480, 270), Vector2i(640, 360), Vector2i(960, 540), Vector2i(1280, 720)]
-var res_index := 1
+var res_index := 3
+var retro := false
 
 const DEADZONE := 0.15
+
+signal resolution_changed
 
 
 func _ready() -> void:
@@ -39,9 +43,14 @@ func _ready() -> void:
 	_button("dbg_post", JOY_BUTTON_DPAD_LEFT)
 	_keys("cycle_res", [KEY_F2])
 	_button("cycle_res", JOY_BUTTON_RIGHT_STICK)
+	_keys("dbg_retro", [KEY_5])
+	_button("dbg_retro", JOY_BUTTON_RIGHT_SHOULDER)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--res="):
 			res_index = clampi(int(a.substr(6)), 0, RESOLUTIONS.size() - 1)
+		if a == "--retro":
+			retro = true
+			res_index = 1
 	_apply_res()
 
 
@@ -53,6 +62,16 @@ func _process(_dt: float) -> void:
 
 func _apply_res() -> void:
 	get_tree().root.content_scale_size = RESOLUTIONS[res_index]
+	get_tree().root.msaa_3d = Viewport.MSAA_DISABLED if retro else Viewport.MSAA_4X
+	RenderingServer.global_shader_parameter_set("psx_retro", 1.0 if retro else 0.0)
+	resolution_changed.emit()
+
+
+## Flip between the smooth look and the crunchy PS1 look.
+func set_retro(on: bool) -> void:
+	retro = on
+	res_index = 1 if on else 3
+	_apply_res()
 
 
 ## Multiply HUD layouts (designed at 480x270) by this so text keeps its on-screen size.

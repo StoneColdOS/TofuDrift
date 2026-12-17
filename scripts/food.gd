@@ -65,7 +65,7 @@ func _ready() -> void:
 	_vp = SubViewport.new()
 	_vp.transparent_bg = true
 	_vp.own_world_3d = true
-	_vp.msaa_3d = Viewport.MSAA_DISABLED
+	_vp.msaa_3d = Viewport.MSAA_4X
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(_vp)
 	_view = TextureRect.new()
@@ -73,7 +73,7 @@ func _ready() -> void:
 	_view.stretch_mode = TextureRect.STRETCH_SCALE
 	_view.texture = _vp.get_texture()
 	_view.size = Vector2(W, H)
-	_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(_view)
 	_label = Label.new()
 	_label.position = Vector2(0, 0)   # top: the controls hint lives along the bottom of the screen

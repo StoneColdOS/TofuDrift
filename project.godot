@@ -42,10 +42,15 @@ textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 textures/canvas_textures/default_texture_filter=0
-anti_aliasing/quality/msaa_3d=0
+anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0.03, 0.04, 0.09, 1)
 
 [shader_globals]
+
+psx_retro={
+"type": "float",
+"value": 0.0
+}
 
 grid_flash={
 "type": "float",

@@ -20,9 +20,9 @@ var _frames: Array[Texture2D] = []
 
 
 func _ready() -> void:
-	position = Vector2(-170, 178)
+	position = Vector2(-200, 178)
 	var panel := Panel.new()
-	panel.size = Vector2(160, 58)
+	panel.size = Vector2(192, 58)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.02, 0.05, 0.07, 0.88)
 	sb.border_color = Color(0.3, 0.9, 1.0)
@@ -43,9 +43,11 @@ func _ready() -> void:
 	panel.add_child(_name)
 	_text = Label.new()
 	_text.position = Vector2(58, 15)
-	_text.size = Vector2(98, 40)
+	_text.size = Vector2(130, 40)
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text.add_theme_font_size_override("font_size", 9)
+	_text.add_theme_constant_override("line_spacing", -2)
+	_text.clip_text = true   # never spill out of the box, whatever the resolution
 	panel.add_child(_text)
 
 
@@ -83,7 +85,7 @@ func _next() -> void:
 	tw.tween_method(_type, 0, chars, chars * 0.035)
 	tw.tween_interval(2.2)
 	tw.tween_callback(func(): _face.texture = _frames[0])
-	tw.tween_property(self, "position:x", -170.0, 0.15)
+	tw.tween_property(self, "position:x", -200.0, 0.15)
 	tw.tween_callback(_next)
 
 

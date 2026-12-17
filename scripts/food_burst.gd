@@ -24,11 +24,12 @@ func _ready() -> void:
 	_vp.transparent_bg = true
 	_vp.own_world_3d = true
 	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_vp.msaa_3d = Viewport.MSAA_4X
 	add_child(_vp)
 	_view = TextureRect.new()
 	_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_view.stretch_mode = TextureRect.STRETCH_SCALE
-	_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_view.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_view.texture = _vp.get_texture()
 	_view.size = size
 	_view.visible = false
@@ -238,7 +239,7 @@ func _splat_quad(col: Color) -> Node3D:
 	m.albedo_texture = _blob_tex
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	m.alpha_scissor_threshold = 0.5
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	m.roughness = 0.15
 	m.metallic_specular = 0.9
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
