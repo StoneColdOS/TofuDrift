@@ -173,7 +173,13 @@ func _build_visual() -> void:
 	fx.cabin = true
 	var st: Vector3 = car_spec["seat"]
 	fx.seat = Vector3(-st.x, st.y, -st.z)      # model space -> car space (model is turned around)
-	if car_spec.has("interior"):
+	if car_spec.has("radio"):
+		# the car has its own head unit: put the glowing display on it, and hide the model's plain one
+		var r: Vector3 = car_spec["radio"]
+		fx.radio_at = Vector3(-r.x, r.y, -r.z)
+		for n in model.find_children("Radio*", "MeshInstance3D", true, false):
+			(n as MeshInstance3D).visible = false
+	elif car_spec.has("interior"):
 		var it: Dictionary = car_spec["interior"]
 		# in the centre stack of the kit's dash
 		fx.radio_at = Vector3(0.0, st.y - 0.33 + 0.58, -(float(it["dash"]) - 0.05 - 0.28))
@@ -437,6 +443,9 @@ const KIT := preload("res://assets/car/interior_kit.glb")
 
 
 func _interior(model: Node3D, it: Dictionary, seat: Vector3) -> void:
+	if it.has("kit"):
+		_kit_seats(model, it, seat)
+		return
 	var belt: float = it["belt"]
 	var roof: float = it["roof"]
 	var dash_z: float = it["dash"]
@@ -497,6 +506,22 @@ func _interior(model: Node3D, it: Dictionary, seat: Vector3) -> void:
 		sh.material_override = Psx.mat(Color(0.05, 0.05, 0.055))
 		sh.position = Vector3(0, belt + 0.02, back_z + 0.12)
 		model.add_child(sh)
+
+
+## For a car that brought its own cabin: just add the kit's seats (and bench) on its floor.
+func _kit_seats(model: Node3D, it: Dictionary, seat: Vector3) -> void:
+	var kit := KIT.instantiate() as Node3D
+	var sc: float = it.get("scale", 1.0)
+	for piece in it["kit"]:
+		var src := kit.get_node(String(piece)) as Node3D
+		var spots: Array = [Vector3(-0.36, 0, seat.z), Vector3(0.36, 0, seat.z)] if piece == "Seat" else [Vector3(0, 0, float(it["rear"]))]
+		for p in spots:
+			var n := src.duplicate() as Node3D
+			n.position = Vector3(p.x, float(it["floor"]), p.z)
+			n.scale = Vector3.ONE * sc
+			model.add_child(n)
+			Psx.convert_tree(n)
+	kit.free()
 
 
 func _seat_driver(model: Node3D, seat: Vector3, hide_shell: bool) -> void:
