@@ -108,10 +108,18 @@ func _layout() -> void:
 		 "wall_ranges": [[60, 110, -1.0], [200, 262, -1.0], [330, 385, -1.0]]})
 	_road("summit", [J.pass_top, Vector3(15, 0, -792), J.river_top],
 		{"width": 9.0, "lamp_side": 2.0, "lamp_every": 10, "chevrons": false})
+	# the river road: long sweepers, broken up by two tight sections (an S over the gully past the
+	# first bend, then a chain of switchbacks on the climb to the summit)
 	_road("river", [J.main_e, Vector3(170, 0, -30), Vector3(230, 0, -120), Vector3(265, 0, -250),
-		Vector3(275, 0, -380), Vector3(255, 0, -500), Vector3(215, 0, -620), Vector3(160, 0, -720), J.river_top],
+		Vector3(298, 0, -282), Vector3(262, 0, -318), Vector3(290, 0, -350),
+		Vector3(275, 0, -380), Vector3(255, 0, -500),
+		Vector3(226, 0, -538), Vector3(262, 0, -574), Vector3(214, 0, -606), Vector3(240, 0, -648),
+		Vector3(184, 0, -680), Vector3(160, 0, -720), J.river_top],
 		{"width": 9.0, "rail_side": 1.0, "lamp_side": -1.0, "lamp_every": 18})
-	_road("farm", [J.sw, Vector3(-55, 0, 140), Vector3(-120, 0, 210), Vector3(-190, 0, 240), Vector3(-260, 0, 228)],
+	# the farm track wriggles between the fields
+	_road("farm", [J.sw, Vector3(-55, 0, 140), Vector3(-92, 0, 150), Vector3(-86, 0, 185),
+		Vector3(-120, 0, 210), Vector3(-150, 0, 248), Vector3(-190, 0, 240), Vector3(-218, 0, 212),
+		Vector3(-260, 0, 228)],
 		{"width": 6.5, "shoulder": 0.0, "surface": "gravel", "lamp_side": 0.0, "chevrons": false})
 	_crests()
 	Terrain.build_masks(roads.values(), roads.river, RIVER_NEAR + roads.river.width * 0.5, RIVER_FAR + roads.river.width * 0.5)
@@ -411,9 +419,19 @@ const GROUND_TILE := 24             # cells per tile side (120 m)
 
 
 func _ground() -> void:
-	var gm := Psx.mat(Color(0.75, 0.8, 0.75), TEX_GRASS, Vector2.ONE, 1.0)   # UVs in 4 m tiles
-	gm.set_shader_parameter("grid_size", 8.0)
-	gm.set_shader_parameter("snap", false)
+	var gm := ShaderMaterial.new()
+	gm.shader = preload("res://shaders/ground.gdshader")
+	gm.set_shader_parameter("t_grass", preload("res://assets/env/ground_grass.png"))
+	gm.set_shader_parameter("t_mud", preload("res://assets/env/ground_mud.png"))
+	gm.set_shader_parameter("t_forest", preload("res://assets/env/ground_forest.png"))
+	gm.set_shader_parameter("t_moss", preload("res://assets/env/ground_moss.png"))
+	gm.set_shader_parameter("t_roadside", preload("res://assets/env/ground_roadside.png"))
+	var patches := FastNoiseLite.new()
+	patches.seed = 31
+	patches.frequency = 1.0 / 45.0
+	var woods := FastNoiseLite.new()
+	woods.seed = 9
+	woods.frequency = 1.0 / 120.0
 	var nx := int(Terrain.MAP_SIZE.x / GROUND_STEP) + 1
 	var nz := int(Terrain.MAP_SIZE.y / GROUND_STEP) + 1
 	var hs := PackedFloat32Array()
@@ -428,6 +446,8 @@ func _ground() -> void:
 			if Terrain.in_water(x, z):
 				h -= 1.0
 			hs[gz * nx + gx] = h
+	var ws := PackedColorArray()        # texture weights per vertex: mud, forest, moss, roadside
+	ws.resize(nx * nz)
 	var ns := PackedVector3Array()
 	ns.resize(nx * nz)
 	for gz in nz:
@@ -436,7 +456,20 @@ func _ground() -> void:
 			var r := hs[gz * nx + mini(gx + 1, nx - 1)]
 			var u := hs[maxi(gz - 1, 0) * nx + gx]
 			var d := hs[mini(gz + 1, nz - 1) * nx + gx]
-			ns[gz * nx + gx] = Vector3(l - r, 2.0 * GROUND_STEP, u - d).normalized()
+			var n := Vector3(l - r, 2.0 * GROUND_STEP, u - d).normalized()
+			ns[gz * nx + gx] = n
+			var x := Terrain.MAP_MIN.x + gx * GROUND_STEP
+			var z := Terrain.MAP_MIN.y + gz * GROUND_STEP
+			var e := Terrain.edge_dist(x, z)
+			var steep := 1.0 - n.y                                   # 0 flat .. ~0.3 a real bank
+			var country := Terrain.country(x, z)
+			var roadside := 1.0 - clampf((e - 0.5) / 4.5, 0.0, 1.0)
+			var mud := clampf((steep - 0.06) / 0.12, 0.0, 1.0) * 0.85
+			var forest := clampf(woods.get_noise_2d(x, z) * 2.2 + 0.4, 0.0, 1.0) * clampf((e - 8.0) / 18.0, 0.0, 1.0) * lerpf(0.3, 1.0, country)
+			var moss := clampf((patches.get_noise_2d(x, z) - 0.15) * 3.0, 0.0, 1.0) * (1.0 - roadside) * 0.9
+			if Terrain.in_water(x, z):
+				mud = 1.0
+			ws[gz * nx + gx] = Color(mud, forest, moss, roadside)
 	for tz in range(0, nz - 1, GROUND_TILE):
 		for tx in range(0, nx - 1, GROUND_TILE):
 			var st := SurfaceTool.new()
@@ -449,6 +482,7 @@ func _ground() -> void:
 						var x := Terrain.MAP_MIN.x + c.x * GROUND_STEP
 						var z := Terrain.MAP_MIN.y + c.y * GROUND_STEP
 						st.set_normal(ns[c.y * nx + c.x])
+						st.set_color(ws[c.y * nx + c.x])
 						st.set_uv(Vector2(x, z) / 4.0)
 						st.add_vertex(Vector3(x, hs[c.y * nx + c.x], z))
 			var mi := MeshInstance3D.new()
@@ -839,6 +873,10 @@ func _hud() -> void:
 	marks.car = car
 	add_child(marks)
 	marks.build()
+	var grass := GrassField.new()
+	grass.world = self
+	add_child(grass)
+	grass.build()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))

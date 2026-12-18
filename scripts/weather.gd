@@ -26,7 +26,7 @@ func build() -> void:
 	env.fog_density = 0.022
 	env.fog_sky_affect = 0.85
 	env.fog_height = 12.0
-	env.fog_height_density = 0.06
+	env.fog_height_density = 0.035
 	env.background_color = Color(0.05, 0.055, 0.08)
 	RenderingServer.global_shader_parameter_set("haze_color", FOG)
 	# rain streaks
