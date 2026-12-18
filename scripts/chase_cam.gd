@@ -10,6 +10,18 @@ var _started := false
 var _shake := 0.0
 
 
+## Lift the camera until the line from it to the car clears the hillside, so on a road cut into
+## a bank you look over the slope instead of through it.
+func _clear_view(from: Vector3, cam: Vector3) -> Vector3:
+	for k in range(1, 7):
+		var t := k / 6.0
+		var p := from.lerp(cam, t)
+		var need := Terrain.height(p.x, p.z) + 0.9
+		if p.y < need:
+			cam.y += (need - p.y) / t
+	return cam
+
+
 func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
@@ -24,7 +36,7 @@ func _physics_process(dt: float) -> void:
 	if move.length() > 3.0:
 		dir = (car_fwd * 0.35 + move.normalized() * 0.65).normalized()
 	var desired := target.global_position - dir * distance + Vector3.UP * height
-	desired.y = maxf(desired.y, Terrain.height(desired.x, desired.z) + 1.3)   # never inside a hill
+	desired = _clear_view(target.global_position + Vector3.UP * 1.0, desired)
 	if "--cam=side" in OS.get_cmdline_user_args():   # capture-only: beauty shot through the driver's window
 		var right := Vector3(cos(h), 0.0, -sin(h))
 		global_position = target.global_position + right * 2.6 + car_fwd * 0.4 + Vector3.UP * 1.25
@@ -35,6 +47,8 @@ func _physics_process(dt: float) -> void:
 		global_position = desired
 		_started = true
 	global_position = global_position.lerp(desired, 1.0 - exp(-10.0 * dt))
+	# the lerp can lag into a bank on a fast bend: never let the lens itself go into the ground
+	global_position.y = maxf(global_position.y, Terrain.height(global_position.x, global_position.z) + 1.0)
 	look_at(target.global_position + Vector3.UP * 0.6 + dir * 3.0, Vector3.UP)
 	if _shake > 0.001:
 		global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake

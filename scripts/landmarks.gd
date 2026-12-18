@@ -232,21 +232,19 @@ func _shrine(road: String, frac: float, side: float) -> void:
 	_spot_line(xf.origin, "captain", "...Shrine's still got a candle going. Who's lighting it?")
 
 
+const TORII := preload("res://assets/buildings/torii.glb")
+
+
+## One weathered torii (the GPT model: ~5.3 m wide, 4.3 m tall), leaning a touch like old ones do.
 func _torii(parent: Node3D, at: Vector3, s: float) -> void:
-	var g := Node3D.new()
+	var g := TORII.instantiate() as Node3D
 	g.position = at
 	g.scale = Vector3.ONE * s
-	g.rotation.z = _rng.randf_range(-0.03, 0.03)   # leaning, the way old ones do
+	g.rotation.z = _rng.randf_range(-0.025, 0.025)
 	parent.add_child(g)
-	for x in [-1.8, 1.8]:
-		_cyl(g, 0.2, 4.4, Vector3(x, 2.2, 0), _m.torii, 8)
-		_cyl(g, 0.26, 0.5, Vector3(x, 0.25, 0), _m.black, 8)
-	_box(g, Vector3(4.2, 0.24, 0.26), Vector3(0, 3.55, 0), _m.torii)            # nuki
-	_box(g, Vector3(5.4, 0.3, 0.45), Vector3(0, 4.35, 0), _m.torii)             # kasagi
-	_box(g, Vector3(5.8, 0.16, 0.55), Vector3(0, 4.56, 0), _m.black)
-	for x in [-1.0, 1.0]:
-		_box(g, Vector3(0.6, 0.16, 0.55), Vector3(x * 2.95, 4.66, 0), _m.black, Vector3(0, 0, -0.35 * x))   # upturned tips
-	_box(g, Vector3(0.2, 0.8, 0.2), Vector3(0, 3.95, 0), _m.torii)             # gakuzuka
+	Psx.convert_tree(g)
+	for mi in g.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).visibility_range_end = 220.0
 
 
 # ---------------------------------------------------------------- small things

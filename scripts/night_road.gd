@@ -476,8 +476,8 @@ func _ground() -> void:
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			for gz in range(tz, mini(tz + GROUND_TILE, nz - 1)):
 				for gx in range(tx, mini(tx + GROUND_TILE, nx - 1)):
-					var quad := [Vector2i(gx, gz), Vector2i(gx, gz + 1), Vector2i(gx + 1, gz),
-						Vector2i(gx + 1, gz), Vector2i(gx, gz + 1), Vector2i(gx + 1, gz + 1)]
+					var quad := [Vector2i(gx, gz), Vector2i(gx + 1, gz), Vector2i(gx, gz + 1),
+						Vector2i(gx + 1, gz), Vector2i(gx + 1, gz + 1), Vector2i(gx, gz + 1)]   # clockwise from above
 					for c: Vector2i in quad:
 						var x := Terrain.MAP_MIN.x + c.x * GROUND_STEP
 						var z := Terrain.MAP_MIN.y + c.y * GROUND_STEP

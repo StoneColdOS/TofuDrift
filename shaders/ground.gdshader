@@ -3,7 +3,7 @@
 // b = moss (damp patches), a = roadside gravel and weeds (along the tarmac). Meadow grass is
 // what's left. A second, larger-scale sample of the grass breaks up the tiling.
 shader_type spatial;
-render_mode specular_schlick_ggx, cull_disabled;
+render_mode specular_schlick_ggx, cull_back;
 
 uniform sampler2D t_grass : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_mud : source_color, filter_linear_mipmap_anisotropic, repeat_enable;

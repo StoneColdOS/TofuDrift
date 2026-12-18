@@ -118,6 +118,9 @@ func _update_puffs(dt: float) -> void:
 		var near := 1.0 - clampf(mi.global_position.distance_to(global_position) / 4.0, 0.0, 1.0)
 		c = c.lerp(Color(1.0, 0.35, 0.3), near * near * 0.6)   # lit red by the tail lights
 		c.a = p[7] * smoothstep(0.0, 0.12, t) * (1.0 - t)
+		var cam := get_viewport().get_camera_3d()
+		if cam:   # never let a puff smear across the lens
+			c.a *= smoothstep(1.2, 3.5, cam.global_position.distance_to(mi.global_position))
 		(p[1] as StandardMaterial3D).albedo_color = c
 
 
@@ -196,7 +199,7 @@ func _exhaust(dt: float) -> void:
 		_vapor_t = lerpf(0.16, 0.05, thr)
 		var back := car.global_transform.basis.z
 		var v := _car_vel() * 0.35 + back * lerpf(0.6, 2.0, thr) + Vector3(_rng.randf_range(-0.2, 0.2), 0.25, _rng.randf_range(-0.2, 0.2))
-		_emit(EXHAUST + Vector3(0, 0, 0.1), v, _rng.randf_range(1.8, 2.6), 0.25, lerpf(1.5, 2.3, thr), lerpf(0.5, 0.65, thr), Color(0.85, 0.87, 0.92))
+		_emit(EXHAUST + Vector3(0, 0, 0.1), v, _rng.randf_range(1.8, 2.6), 0.25, lerpf(1.5, 2.3, thr), lerpf(0.35, 0.5, thr), Color(0.7, 0.72, 0.78))
 	# backfire: stab the throttle at speed, or lift off hard when you're really moving
 	_pop_cool -= dt
 	var spd := absf(car.speed)
