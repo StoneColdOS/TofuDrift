@@ -8,6 +8,9 @@ uniform vec4 ridge_near : source_color = vec4(0.035, 0.045, 0.09, 1.0);
 uniform vec4 ridge_far : source_color = vec4(0.06, 0.07, 0.14, 1.0);
 
 global uniform float grid_flash;
+// Weather: how much the fog swallows the sky (stars gone, ridges a grey silhouette).
+global uniform float sky_haze;
+global uniform vec4 haze_color;
 varying vec3 wpos;
 
 void vertex() {
@@ -34,5 +37,6 @@ void fragment() {
 		float edge = step(abs(y - near_r), 0.8) + step(abs(y - far_r), 0.8) * 0.6;
 		col = mix(col, vec3(0.25, 0.55, 1.0) * edge, grid_flash);
 	}
+	col = mix(col, haze_color.rgb, sky_haze);
 	ALBEDO = col;
 }

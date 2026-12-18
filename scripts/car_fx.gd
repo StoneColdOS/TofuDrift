@@ -1,0 +1,383 @@
+## Little things that make the car feel alive on a cold, wet night:
+##  - exhaust vapour: it's cold, so the tailpipe breathes white puffs (more when you're on it)
+##  - backfire: punch the throttle, or lift off at speed, and the exhaust spits a flame and pops
+##  - the driver smokes: an ember in the dark cab that brightens on each drag, and the smoke
+##    drifting out of the cracked window and streaming away behind the car
+##  - a 90s head unit glowing on the dash (amber display, dancing EQ bars), visible through the
+##    rear glass from the chase camera
+class_name CarFx
+extends Node3D
+
+# positions in the car's own space (forward is -Z, right-hand drive: the driver sits on +X)
+const EXHAUST := Vector3(0.48, 0.22, 2.03)
+const MOUTH := Vector3(0.33, 1.15, 0.2)
+const WINDOW := Vector3(0.78, 1.08, 0.05)
+const RADIO := Vector3(0.0, 0.92, -0.62)
+
+var car: Car
+var _rng := RandomNumberGenerator.new()
+var _puffs: Array = []           # [MeshInstance3D, StandardMaterial3D, vel, age, life, size0, size1, alpha, color]
+var _free: Array = []
+var _vapor_t := 0.0
+var _last_thr := 0.0
+var _pops := 0
+var _pop_t := 0.0
+var _pop_cool := 0.0
+var _flame: MeshInstance3D
+var _flame_light: OmniLight3D
+var _flame_t := 0.0
+var _audio: AudioStreamPlayer3D
+var _ember: MeshInstance3D
+var _ember_mat: StandardMaterial3D
+var _ember_light: OmniLight3D
+var _drag_t := 4.0
+var _drag := 0.0                 # 0..1 how hard he's pulling on it right now
+var _exhale := 0.0               # seconds of exhaled smoke left to push out the window
+var _wisp_t := 0.0
+var _eq: Array[MeshInstance3D] = []
+var _eq_t := 0.0
+var _puff_mesh: QuadMesh
+var _soft: GradientTexture2D
+
+
+func build() -> void:
+	_rng.randomize()
+	_soft = GradientTexture2D.new()
+	_soft.fill = GradientTexture2D.FILL_RADIAL
+	_soft.fill_from = Vector2(0.5, 0.5)
+	_soft.fill_to = Vector2(1.0, 0.5)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.add_point(0.5, Color(1, 1, 1, 0.6))
+	g.set_color(g.get_point_count() - 1, Color(1, 1, 1, 0))
+	_soft.gradient = g
+	_puff_mesh = QuadMesh.new()
+	_puff_mesh.size = Vector2.ONE
+	for k in 70:
+		_free.append(_new_puff())
+	_backfire_parts()
+	_cigarette()
+	_radio()
+
+
+# ---------------------------------------------------------------- puffs (vapour and smoke)
+
+func _new_puff() -> Array:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.albedo_texture = _soft
+	var mi := MeshInstance3D.new()
+	mi.mesh = _puff_mesh
+	mi.material_override = m
+	mi.top_level = true
+	mi.visible = false
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return [mi, m, Vector3.ZERO, 0.0, 1.0, 0.2, 1.0, 0.3, Color.WHITE]
+
+
+func _emit(at_local: Vector3, vel: Vector3, life: float, s0: float, s1: float, alpha: float, col: Color) -> void:
+	if _free.is_empty():
+		return
+	var p: Array = _free.pop_back()
+	var mi: MeshInstance3D = p[0]
+	mi.global_position = global_transform * at_local
+	mi.visible = true
+	p[2] = vel
+	p[3] = 0.0
+	p[4] = life
+	p[5] = s0
+	p[6] = s1
+	p[7] = alpha
+	p[8] = col
+	_puffs.append(p)
+
+
+func _car_vel() -> Vector3:
+	return Vector3(car.vel.x, car.y_vel, car.vel.y)
+
+
+func _update_puffs(dt: float) -> void:
+	for p in _puffs.duplicate():
+		p[3] += dt
+		var t: float = p[3] / p[4]
+		var mi: MeshInstance3D = p[0]
+		if t >= 1.0:
+			mi.visible = false
+			_puffs.erase(p)
+			_free.append(p)
+			continue
+		p[2] = p[2] * (1.0 - 1.6 * dt) + Vector3(0, 0.5, 0) * dt   # air drag, warm air rises
+		mi.global_position += p[2] * dt
+		mi.scale = Vector3.ONE * lerpf(p[5], p[6], sqrt(t))
+		var c: Color = p[8]
+		var near := 1.0 - clampf(mi.global_position.distance_to(global_position) / 4.0, 0.0, 1.0)
+		c = c.lerp(Color(1.0, 0.35, 0.3), near * near * 0.6)   # lit red by the tail lights
+		c.a = p[7] * smoothstep(0.0, 0.12, t) * (1.0 - t)
+		(p[1] as StandardMaterial3D).albedo_color = c
+
+
+# ---------------------------------------------------------------- exhaust and backfire
+
+func _backfire_parts() -> void:
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.02
+	cone.bottom_radius = 0.16
+	cone.height = 0.8
+	cone.radial_segments = 8
+	cone.rings = 1
+	_flame = MeshInstance3D.new()
+	_flame.mesh = cone
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.albedo_color = Color(1.0, 0.55, 0.15)
+	fm.emission_enabled = true
+	fm.emission = Color(1.0, 0.45, 0.1)
+	fm.emission_energy_multiplier = 6.0
+	_flame.material_override = fm
+	_flame.position = EXHAUST + Vector3(0, 0, 0.42)
+	_flame.rotation = Vector3(PI * 0.5, 0, 0)   # the wide end points out the back
+	_flame.visible = false
+	add_child(_flame)
+	var core := Psx.halo(Color(1.0, 0.6, 0.25), 1.8, 1.6)
+	core.position = Vector3(0, 0.1, 0)
+	_flame.add_child(core)
+	_flame_light = OmniLight3D.new()
+	_flame_light.position = EXHAUST + Vector3(0, 0.2, 0.5)
+	_flame_light.light_color = Color(1.0, 0.5, 0.2)
+	_flame_light.omni_range = 5.0
+	_flame_light.light_energy = 0.0
+	add_child(_flame_light)
+	_audio = AudioStreamPlayer3D.new()
+	_audio.stream = _pop_sound()
+	_audio.position = EXHAUST
+	_audio.unit_size = 8.0
+	_audio.max_polyphony = 3
+	_audio.volume_db = -2.0
+	add_child(_audio)
+
+
+## A backfire "pop", made in code: a crack of noise on top of a low thump, fading fast.
+static func _pop_sound() -> AudioStreamWAV:
+	var rate := 22050
+	var n := int(rate * 0.22)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / rate
+		var noise := rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, noise, 0.35)                          # take the hiss off
+		var crack := lp * exp(-t * 55.0)
+		var thump := sin(TAU * (90.0 - t * 160.0) * t) * exp(-t * 18.0)
+		var v := clampf((crack * 0.9 + thump * 0.8) * 0.9, -1.0, 1.0)
+		data.encode_s16(i * 2, int(v * 32000.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	return w
+
+
+func _exhaust(dt: float) -> void:
+	var thr := car.throttle_in
+	# cold-morning vapour: a steady breath, thicker under throttle
+	_vapor_t -= dt
+	if _vapor_t <= 0.0:
+		_vapor_t = lerpf(0.16, 0.05, thr)
+		var back := car.global_transform.basis.z
+		var v := _car_vel() * 0.35 + back * lerpf(0.6, 2.0, thr) + Vector3(_rng.randf_range(-0.2, 0.2), 0.25, _rng.randf_range(-0.2, 0.2))
+		_emit(EXHAUST + Vector3(0, 0, 0.1), v, _rng.randf_range(1.8, 2.6), 0.25, lerpf(1.5, 2.3, thr), lerpf(0.5, 0.65, thr), Color(0.85, 0.87, 0.92))
+	# backfire: stab the throttle at speed, or lift off hard when you're really moving
+	_pop_cool -= dt
+	var spd := absf(car.speed)
+	if _pop_cool <= 0.0:
+		if thr > 0.85 and _last_thr < 0.35 and spd > 4.0:
+			_start_pops(_rng.randi_range(1, 2))
+		elif thr < 0.15 and _last_thr > 0.8 and spd > 17.0:
+			_start_pops(_rng.randi_range(2, 4))   # overrun crackle
+	_last_thr = thr
+	if _pops > 0:
+		_pop_t -= dt
+		if _pop_t <= 0.0:
+			_pop()
+			_pops -= 1
+			_pop_t = _rng.randf_range(0.07, 0.16)
+	if _flame_t > 0.0:
+		_flame_t -= dt
+		var k := clampf(_flame_t / 0.07, 0.0, 1.0)
+		_flame.scale = Vector3(1, 1, 1) * (0.6 + 0.6 * k)
+		_flame_light.light_energy = 6.0 * k
+		if _flame_t <= 0.0:
+			_flame.visible = false
+			_flame_light.light_energy = 0.0
+
+
+func _start_pops(n: int) -> void:
+	_pops = n
+	_pop_t = 0.0
+	_pop_cool = 0.9
+
+
+func _pop() -> void:
+	_flame.visible = true
+	_flame_t = 0.07
+	_flame.rotation.z = _rng.randf() * TAU
+	_audio.pitch_scale = _rng.randf_range(0.8, 1.25)
+	_audio.play()
+	var back := car.global_transform.basis.z
+	_emit(EXHAUST + Vector3(0, 0, 0.3), _car_vel() * 0.3 + back * 2.5 + Vector3.UP * 0.4, 0.9, 0.3, 1.2, 0.35, Color(0.35, 0.35, 0.38))
+
+
+# ---------------------------------------------------------------- the cigarette
+
+func _cigarette() -> void:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.007
+	c.bottom_radius = 0.007
+	c.height = 0.085
+	c.radial_segments = 6
+	c.rings = 1
+	var cig := MeshInstance3D.new()
+	cig.mesh = c
+	cig.material_override = Psx.mat(Color(0.92, 0.9, 0.85), null, Vector2.ONE, 0.9)
+	cig.position = MOUTH + Vector3(0.02, -0.01, -0.045)
+	cig.rotation = Vector3(PI * 0.5 - 0.25, 0.4, 0)
+	add_child(cig)
+	_ember = MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.009
+	s.height = 0.018
+	s.radial_segments = 6
+	s.rings = 3
+	_ember.mesh = s
+	_ember_mat = StandardMaterial3D.new()
+	_ember_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ember_mat.albedo_color = Color(1.0, 0.4, 0.1)
+	_ember_mat.emission_enabled = true
+	_ember_mat.emission = Color(1.0, 0.35, 0.08)
+	_ember_mat.emission_energy_multiplier = 4.0
+	_ember.material_override = _ember_mat
+	_ember.position = Vector3(0, -0.045, 0)
+	cig.add_child(_ember)
+	_ember.add_child(Psx.halo(Color(1.0, 0.45, 0.15), 0.14, 1.0))
+	_ember_light = OmniLight3D.new()
+	_ember_light.light_color = Color(1.0, 0.45, 0.15)
+	_ember_light.omni_range = 0.9
+	_ember_light.light_energy = 0.6
+	_ember.add_child(_ember_light)
+
+
+func _smoke(dt: float) -> void:
+	_drag_t -= dt
+	if _drag_t <= 0.0:
+		_drag_t = _rng.randf_range(7.0, 13.0)
+		_drag = 1.0
+	if _drag > 0.0:
+		_drag = maxf(_drag - dt / 1.6, 0.0)
+		if _drag == 0.0:
+			_exhale = 1.3   # a beat later, he blows it out the window
+	var glow := 0.45 + 0.55 * sin(clampf(_drag, 0.0, 1.0) * PI)
+	_ember_mat.emission_energy_multiplier = 2.0 + 6.0 * glow
+	_ember_light.light_energy = 0.3 + 1.3 * glow
+	var out := car.global_transform.basis.x       # driver's side
+	var back := car.global_transform.basis.z
+	# exhale: a stream of puffs out of the window, torn backwards by the air
+	if _exhale > 0.0:
+		_exhale -= dt
+		_wisp_t -= dt
+		if _wisp_t <= 0.0:
+			_wisp_t = 0.06
+			var v := _car_vel() * 0.55 + out * 0.9 + back * 0.6 + Vector3.UP * 0.15
+			_emit(WINDOW, v, _rng.randf_range(1.0, 1.6), 0.12, 0.9, 0.3, Color(0.78, 0.8, 0.85))
+	else:
+		# between drags: a thin thread leaking out of the gap
+		_wisp_t -= dt
+		if _wisp_t <= 0.0:
+			_wisp_t = 0.35
+			var v := _car_vel() * 0.6 + out * 0.4 + Vector3.UP * 0.2
+			_emit(WINDOW, v, 1.0, 0.06, 0.4, 0.14, Color(0.75, 0.77, 0.82))
+
+
+# ---------------------------------------------------------------- the radio
+
+## A double-DIN-ish 90s head unit: black faceplate, amber display, dancing EQ bars, two knobs.
+## Faces back into the cabin, so from the chase cam you catch its glow through the rear glass.
+func _radio() -> void:
+	var g := Node3D.new()
+	g.position = RADIO
+	g.rotation.x = -0.35
+	add_child(g)
+	var face := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = Vector3(0.24, 0.07, 0.03)
+	face.mesh = b
+	face.material_override = Psx.mat(Color(0.03, 0.03, 0.035), null, Vector2.ONE, 0.4)
+	g.add_child(face)
+	var disp := MeshInstance3D.new()
+	var d := BoxMesh.new()
+	d.size = Vector3(0.12, 0.03, 0.005)
+	disp.mesh = d
+	disp.material_override = Psx.glow(Color(1.0, 0.62, 0.15), 6.0)
+	disp.position = Vector3(-0.01, 0.006, 0.016)
+	g.add_child(disp)
+	for k in 7:
+		var bar := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(0.008, 0.02, 0.004)
+		bar.mesh = bb
+		bar.material_override = Psx.glow(Color(0.35, 1.0, 0.55), 4.0)
+		bar.position = Vector3(-0.055 + k * 0.012, 0.0, 0.019)
+		g.add_child(bar)
+		_eq.append(bar)
+	for x in [-0.1, 0.1]:
+		var knob := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 0.012
+		c.bottom_radius = 0.012
+		c.height = 0.015
+		c.radial_segments = 8
+		knob.mesh = c
+		knob.material_override = Psx.mat(Color(0.2, 0.2, 0.22), null, Vector2.ONE, 0.3)
+		knob.rotation.x = PI * 0.5
+		knob.position = Vector3(x, 0, 0.02)
+		g.add_child(knob)
+	var h := Psx.halo(Color(1.0, 0.6, 0.2), 1.0, 1.2)
+	h.position = Vector3(0, 0, 0.04)
+	g.add_child(h)
+	# its glow fills the cabin: that warm wash is what you see through the rear glass
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.62, 0.28)
+	l.light_energy = 2.2
+	l.omni_range = 1.6
+	l.position = Vector3(0, 0.05, 0.15)
+	g.add_child(l)
+
+
+func _radio_tick(dt: float) -> void:
+	_eq_t -= dt
+	if _eq_t > 0.0:
+		return
+	_eq_t = 0.09
+	for k in _eq.size():
+		var v := clampf(_rng.randf_range(0.2, 1.0) * (1.0 - absf(k - 3) * 0.08), 0.15, 1.0)
+		_eq[k].scale = Vector3(1, v, 1)
+		_eq[k].position.y = -0.01 + 0.01 * v
+
+
+func _process(dt: float) -> void:
+	if car == null:
+		return
+	_exhaust(dt)
+	_smoke(dt)
+	_update_puffs(dt)
+	_radio_tick(dt)

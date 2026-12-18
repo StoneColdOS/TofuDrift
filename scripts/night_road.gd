@@ -52,6 +52,7 @@ var _debug: DebugOverlay
 var _splat: FoodBurst
 var _hazards: Hazards
 var _delivery: Delivery
+var weather: Weather
 var _prev_vel := Vector2.ZERO
 var _flash_t := 0.0
 var _story_t := 0.0
@@ -392,6 +393,10 @@ func _environment() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	weather = Weather.new()
+	weather.env = env
+	add_child(weather)
+	weather.build()
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-35, -40, 0)
 	moon.light_color = Color(0.55, 0.62, 0.95)
@@ -828,6 +833,12 @@ func _hud() -> void:
 	station.world = self
 	add_child(station)
 	station.build()
+	var marks := Landmarks.new()
+	marks.world = self
+	marks.codec = _codec
+	marks.car = car
+	add_child(marks)
+	marks.build()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))

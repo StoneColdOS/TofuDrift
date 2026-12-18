@@ -1,6 +1,7 @@
-## The delivery loop: pick up at the tofu shop, drive the order to a customer's house, stop on the
-## ring by their door, get tipped on how the food looks and how fast you were, head back. Repeat.
-## A light beam marks where to go (warm = shop, blue = customer); the HUD shows distance and time.
+## Orders are optional. By default you just drive: no arrow, no clock, nothing to chase. Stop on
+## the ring outside the tofu shop to take an order; then a blue beam marks the customer's door,
+## the HUD shows distance and time, and you're tipped on how the food looks and how fast you were.
+## Drop it off and you're back to cruising.
 class_name Delivery
 extends Node3D
 
@@ -140,9 +141,10 @@ func _process(dt: float) -> void:
 
 
 func _go_pickup() -> void:
-	state = State.PICKUP
+	state = State.PICKUP   # "cruising": the shop ring waits quietly for whenever you want work
 	_set_target(_shop_zone, "the tofu shop", Color(1.0, 0.65, 0.3))
 	food.clear()
+	food.visible = false
 
 
 ## Start already carrying (demo captures with --food=...).
@@ -328,14 +330,18 @@ func _show_card(text: String, col: Color) -> void:
 
 func _update_hud(dt: float) -> void:
 	var m := int(distance_ahead())
-	if state == State.PICKUP:
-		_goal.text = "▶ PICK UP at %s   %d m" % [target_name, m]
+	var working := state == State.DELIVER
+	_beam.visible = working
+	_arrow.visible = working
+	_tips_label.visible = delivered > 0
+	if not working:
+		_goal.text = "■ Tofu shop: stop on the ring to take an order" if m < 60 else ""
 	else:
 		var left := int(ceil(_par - _t))
 		var clock := "%d:%02d" % [absi(left) / 60, absi(left) % 60]
 		_goal.text = "▶ DELIVER to %s   %d m   %s%s" % [target_name, m, "-" if left < 0 else "", clock]
 	if _hold > 0.0:
-		_goal.text += "   ■ hold..."
+		_goal.text = ("Taking the order..." if not working else _goal.text + "   ■ hold...")
 	# arrow at the top: points to the target relative to where the car is facing
 	var to := Vector2(target.x - car.position.x, target.z - car.position.z)
 	var fwd := Vector2(-sin(car.heading), -cos(car.heading))

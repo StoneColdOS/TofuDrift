@@ -47,6 +47,15 @@ environment/defaults/default_clear_color=Color(0.03, 0.04, 0.09, 1)
 
 [shader_globals]
 
+sky_haze={
+"type": "float",
+"value": 0.0
+}
+haze_color={
+"type": "color",
+"value": Color(0.16, 0.17, 0.21, 1)
+}
+
 psx_retro={
 "type": "float",
 "value": 0.0

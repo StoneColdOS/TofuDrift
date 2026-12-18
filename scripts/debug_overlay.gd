@@ -6,6 +6,7 @@
 ##   D-pad Down / 3   street-lamp and shop lights
 ##   D-pad Left / 4   PS1 post filter (dither / colour)
 ##   RB / 5           retro look (640x360, PS1 wobble, no edge smoothing)
+##   LB / 6           rain on / off
 class_name DebugOverlay
 extends Control
 
@@ -24,7 +25,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bg := ColorRect.new()
 	bg.color = Color(0, 0, 0, 0.6)
-	bg.size = Vector2(150, 116)
+	bg.size = Vector2(150, 128)
 	bg.position = Vector2(326, 4)
 	add_child(bg)
 	_label = Label.new()
@@ -49,6 +50,10 @@ func _process(dt: float) -> void:
 		_toggle("post", not _flags["post"])
 	if Input.is_action_just_pressed("dbg_retro"):
 		InputSetup.set_retro(not InputSetup.retro)
+	if Input.is_action_just_pressed("dbg_rain"):
+		var w: Weather = get_tree().current_scene.get("weather")
+		if w:
+			w.set_rain(w.rain < 0.5)
 	_fps_hist.append(dt)
 	if _fps_hist.size() > 60:
 		_fps_hist.pop_front()
@@ -61,7 +66,7 @@ func _process(dt: float) -> void:
 	var draws := Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 	var prims := Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 	var vp := get_viewport().get_visible_rect().size
-	_label.text = "FPS %d   (%.1f ms, worst %.1f)\ndraws %d   tris %dk   %s\n%s food inset   [Up/1]\n%s glow        [Right/2]\n%s lamp lights [Down/3]\n%s PS1 filter  [Left/4]\n%s retro look  [RB/5]" % [
+	_label.text = "FPS %d   (%.1f ms, worst %.1f)\ndraws %d   tris %dk   %s\n%s food inset   [Up/1]\n%s glow        [Right/2]\n%s lamp lights [Down/3]\n%s PS1 filter  [Left/4]\n%s retro look  [RB/5]\nrain  [LB/6]" % [
 		roundi(1.0 / maxf(avg, 0.0001)), avg * 1000.0, worst * 1000.0,
 		draws, int(prims / 1000.0), InputSetup.res_label(),
 		_on("food"), _on("glow"), _on("lights"), _on("post"), "[x]" if InputSetup.retro else "[ ]"]

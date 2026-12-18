@@ -54,6 +54,8 @@ var ai_drift := 0.0
 var _spawn := Transform3D.IDENTITY
 var _auto := 0.0                       # how far into an automatic drift we are (0..1)
 var _visual: Node3D
+var throttle_in := 0.0                 # what the driver's foot is doing (for exhaust effects)
+var fx: CarFx
 var _wheels: Array[Node3D] = []
 var _front: Array[Node3D] = []
 
@@ -89,6 +91,10 @@ func _ready() -> void:
 	tail.light_energy = 0.5
 	tail.light_color = Color(1.0, 0.15, 0.12)
 	_visual.add_child(tail)
+	fx = CarFx.new()
+	fx.car = self
+	_visual.add_child(fx)
+	fx.build()
 
 
 ## Set by the world: where a reset puts you (nearest road). Falls back to the spawn point.
@@ -122,6 +128,7 @@ func _physics_process(dt: float) -> void:
 		brake = ai_brake
 		steer = ai_steer
 		drift = ai_drift
+	throttle_in = throttle
 
 	var fwd := Vector2(-sin(heading), -cos(heading))
 	var right := Vector2(cos(heading), -sin(heading))

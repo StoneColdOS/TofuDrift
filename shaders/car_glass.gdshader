@@ -12,6 +12,6 @@ void fragment() {
 	ALBEDO = vec3(0.02, 0.03, 0.045);
 	ROUGHNESS = 0.05;
 	METALLIC = 0.2;
-	EMISSION = night_reflection(reflect(-v, n), ndv) * 1.6;
-	ALPHA = mix(0.22, 0.85, pow(1.0 - ndv, 2.0));
+	EMISSION = night_reflection(reflect(-v, n), ndv) * 1.2;
+	ALPHA = mix(0.12, 0.6, pow(1.0 - ndv, 3.0));
 }

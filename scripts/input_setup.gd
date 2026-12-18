@@ -44,6 +44,8 @@ func _ready() -> void:
 	_keys("cycle_res", [KEY_F2])
 	_button("cycle_res", JOY_BUTTON_RIGHT_STICK)
 	_keys("dbg_retro", [KEY_5])
+	_keys("dbg_rain", [KEY_6])
+	_button("dbg_rain", JOY_BUTTON_LEFT_SHOULDER)
 	_button("dbg_retro", JOY_BUTTON_RIGHT_SHOULDER)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--res="):

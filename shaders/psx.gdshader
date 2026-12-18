@@ -12,6 +12,7 @@ uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
 uniform bool emission_from_tex = false;
+uniform bool use_vertex_color = false;   // tint (and emission) by the mesh's vertex colours
 // Car paint: a fake night-sky reflection (dark sky, a warm band of far-off town lights at the
 // horizon, the odd moving streak) added on top, stronger at glancing angles. 0 = off.
 uniform float gloss : hint_range(0.0, 2.0) = 0.0;
@@ -52,12 +53,18 @@ void fragment() {
 		t = texture(albedo_tex, uv).rgb;
 		c.rgb *= t;
 	}
+	if (use_vertex_color) {
+		c.rgb *= COLOR.rgb;
+	}
 	ALBEDO = c.rgb;
 	ROUGHNESS = roughness;
 	METALLIC = metallic;
 	vec3 e = emission.rgb;
 	if (emission_from_tex) {
 		e = c.rgb;
+	}
+	if (use_vertex_color) {
+		e *= COLOR.rgb;
 	}
 	EMISSION = e * emission_energy;
 	if (gloss > 0.0) {
