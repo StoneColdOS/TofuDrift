@@ -56,6 +56,21 @@ var _spawn := Transform3D.IDENTITY
 var _auto := 0.0                       # how far into an automatic drift we are (0..1)
 var _visual: Node3D
 var throttle_in := 0.0                 # what the driver's foot is doing (for exhaust effects)
+var brake_in := 0.0
+var front_z := -2.0                    # nose and tail of the current body, car space
+var rear_z := 2.0
+var _tail_mats: Array[ShaderMaterial] = []
+var _tail_halos: Array[MeshInstance3D] = []
+var _tail_light: OmniLight3D
+var _brake_glow := 0.0
+# suspension: pitch (nose up +), roll, heave, each a little spring
+var _pitch := 0.0
+var _pitch_v := 0.0
+var _roll := 0.0
+var _roll_v := 0.0
+var _heave := 0.0
+var _heave_v := 0.0
+var _f_last := 0.0
 var fx: CarFx
 var _wheels: Array[Node3D] = []
 var _front: Array[Node3D] = []
@@ -63,6 +78,11 @@ var _front: Array[Node3D] = []
 
 func _ready() -> void:
 	_build_visual()
+
+
+## The moving body (sprung, pitched and rolled), for cameras that ride on it.
+func body() -> Node3D:
+	return _visual
 
 
 ## Swap to the next car in the garage, in place (keeps speed, heading, everything).
@@ -90,8 +110,9 @@ func _build_visual() -> void:
 	Psx.convert_tree(model, true, Color(0.3, 1.0, 0.45))
 	Psx.pixel_art = false
 	Psx.paint_gloss = 1.4
-	if car_spec["cabin"]:
-		_seat_driver(model)
+	if car_spec.has("interior"):
+		_interior(model, car_spec["interior"])
+	_seat_driver(model, car_spec["seat"], car_spec.get("hide_shell", false))
 	for n in model.find_children("Wheel*", "", true, false):
 		var nd := n as Node3D
 		if nd == null or (nd.get_parent() is Node3D and String(nd.get_parent().name).begins_with("Wheel")):
@@ -110,7 +131,17 @@ func _build_visual() -> void:
 		first = false
 	var front := box.position.z
 	var rear := box.end.z
+	front_z = front
+	rear_z = rear
 	var lamp_y := box.size.y * 0.43
+	_tail_mats.clear()
+	_tail_halos.clear()
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		for i in m3.get_surface_override_material_count():
+			var mt := m3.get_surface_override_material(i)
+			if mt is ShaderMaterial and mt.has_meta("lamp") and mt.get_meta("lamp") == "tail":
+				_tail_mats.append(mt)
 	for side in [-1.0, 1.0]:
 		var head := SpotLight3D.new()
 		head.position = Vector3(side * 0.55, lamp_y, front + 0.1)
@@ -120,22 +151,58 @@ func _build_visual() -> void:
 		head.light_energy = 9.0
 		head.light_color = Color(1.0, 0.93, 0.78)
 		_visual.add_child(head)
+		# the lens itself glows...
+		var lens := Psx.halo(Color(1.0, 0.92, 0.75), 0.7, 1.2)
+		lens.position = Vector3(side * 0.6, lamp_y, front - 0.05)
+		_visual.add_child(lens)
+		# ...and the beam shows in the fog and rain
+		_visual.add_child(_beam(Vector3(side * 0.55, lamp_y, front - 0.05)))
 	for side in [-1.0, 1.0]:
 		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.45, 0.7)
 		th.position = Vector3(side * 0.6, lamp_y + 0.04, rear)
 		_visual.add_child(th)
-	var tail := OmniLight3D.new()
-	tail.position = Vector3(0, lamp_y, rear + 0.1)
-	tail.omni_range = 3.5
-	tail.light_energy = 0.5
-	tail.light_color = Color(1.0, 0.15, 0.12)
-	_visual.add_child(tail)
+		_tail_halos.append(th)
+	_tail_light = OmniLight3D.new()
+	_tail_light.position = Vector3(0, lamp_y, rear + 0.1)
+	_tail_light.omni_range = 3.5
+	_tail_light.light_energy = 0.5
+	_tail_light.light_color = Color(1.0, 0.15, 0.12)
+	_visual.add_child(_tail_light)
 	fx = CarFx.new()
 	fx.car = self
-	fx.cabin = car_spec["cabin"]
+	fx.cabin = true
+	var st: Vector3 = car_spec["seat"]
+	fx.seat = Vector3(-st.x, st.y, -st.z)      # model space -> car space (model is turned around)
+	if car_spec.has("interior"):
+		var it: Dictionary = car_spec["interior"]
+		fx.radio_at = Vector3(0.0, float(it["belt"]) + 0.08, -(float(it["dash"]) - 0.22))
 	fx.exhaust = _exhaust_point(model, rear)
 	_visual.add_child(fx)
 	fx.build()
+
+
+## A headlight beam: a long soft cone, additive, fading out ahead. It's what makes fog read as fog.
+func _beam(at: Vector3) -> MeshInstance3D:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.12
+	c.bottom_radius = 3.2
+	c.height = 16.0
+	c.radial_segments = 12
+	c.rings = 1
+	c.cap_top = false
+	c.cap_bottom = false
+	var mi := MeshInstance3D.new()
+	mi.mesh = c
+	var m := ShaderMaterial.new()
+	m.shader = Psx.CONE
+	m.set_shader_parameter("color", Color(1.0, 0.9, 0.7))
+	m.set_shader_parameter("strength", 0.035)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# a cylinder stands on Y; lay it along -Z (forward), tip at the lamp, tilted a little down
+	mi.basis = Basis(Vector3.RIGHT, -PI * 0.5 + 0.06)
+	mi.position = at + mi.basis * Vector3(0, -8.0, 0)
+	return mi
 
 
 func _rel(n: Node3D, root: Node3D) -> Transform3D:
@@ -194,6 +261,7 @@ func _physics_process(dt: float) -> void:
 		steer = ai_steer
 		drift = ai_drift
 	throttle_in = throttle
+	brake_in = brake
 
 	var fwd := Vector2(-sin(heading), -cos(heading))
 	var right := Vector2(cos(heading), -sin(heading))
@@ -276,6 +344,7 @@ func _vertical(dt: float, fwd_speed: float) -> void:
 			_land_cool = 0.25
 			if impact > 1.5 and air_time > 0.1:
 				landed.emit(impact)
+				_bump(impact)
 	elif fwd_speed > 12.0 and _land_cool <= 0.0 and vy_ground < y_vel - GRAVITY * dt - 0.12:
 		# the ground fell away faster than we can fall (a crest at speed): keep our upward speed and fly
 		airborne = true
@@ -316,21 +385,87 @@ func _ground_up() -> Vector3:
 	return R.cross(F).normalized()
 
 
+## The body on its springs: squats when you floor it, dives when you brake, leans out of
+## corners and bounces when you land. Plus wheels, steering, and brake lights.
 func _animate(dt: float, steer: float, f: float, l: float) -> void:
-	var k := 1.0 - exp(-6.0 * dt)
-	_visual.rotation.z = lerpf(_visual.rotation.z, clampf(l * 0.01 + yaw_rate * f * 0.003, -0.07, 0.07), k)
-	_visual.rotation.x = lerpf(_visual.rotation.x, 0.0, k)
+	var a_long := (f - _f_last) / maxf(dt, 0.001)
+	_f_last = f
+	var want_pitch := clampf(a_long * 0.0045, -0.055, 0.045)          # + nose up (accelerating)
+	var want_roll := clampf(l * 0.01 + yaw_rate * f * 0.003, -0.075, 0.075)
+	var spring := func(x: float, v: float, target: float, k: float, c: float) -> Vector2:
+		var acc := k * (target - x) - c * v
+		v += acc * dt
+		return Vector2(x + v * dt, v)
+	var p: Vector2 = spring.call(_pitch, _pitch_v, want_pitch, 110.0, 12.0)
+	_pitch = p.x
+	_pitch_v = p.y
+	var r: Vector2 = spring.call(_roll, _roll_v, want_roll, 90.0, 11.0)
+	_roll = r.x
+	_roll_v = r.y
+	var h: Vector2 = spring.call(_heave, _heave_v, 0.0, 140.0, 10.0)
+	_heave = h.x
+	_heave_v = h.y
+	_visual.rotation = Vector3(_pitch, 0.0, _roll)
+	_visual.position.y = _heave
 	for w in _wheels:
 		w.rotation.x += f * dt / WHEEL_RADIUS
 	for w in _front:
-		w.rotation.y = lerpf(w.rotation.y, steer * 0.42, k)
+		w.rotation.y = lerpf(w.rotation.y, steer * 0.42, 1.0 - exp(-6.0 * dt))
+	# brake lights: flare when the brake's on (or reversing)
+	var on := 1.0 if brake_in > 0.1 or f < -0.5 else 0.0
+	_brake_glow = move_toward(_brake_glow, on, dt * 12.0)
+	for m in _tail_mats:
+		m.set_shader_parameter("emission_energy", 2.5 + 5.0 * _brake_glow)
+	for th in _tail_halos:
+		th.scale = Vector3.ONE * (1.0 + 0.9 * _brake_glow)
+	if _tail_light:
+		_tail_light.light_energy = 0.5 + 2.5 * _brake_glow
 
 
+## Landing kicks the springs (called from the hop code).
+func _bump(strength: float) -> void:
+	_heave_v -= clampf(strength * 0.12, 0.0, 1.2)
+	_pitch_v -= clampf(strength * 0.05, 0.0, 0.5)
 
-func _seat_driver(model: Node3D) -> void:
+
+## A cabin for cars that came with painted windows: dark headliner and floor, front seats and a
+## rear bench with headrests, a dash, a parcel shelf on the sedan. Simple shapes, but it gives the
+## glass something to look into, so the car stops reading as a solid painted block.
+func _interior(model: Node3D, it: Dictionary) -> void:
+	var fabric := Psx.mat(Color.WHITE, Psx.noise_tex(16, Color(0.07, 0.07, 0.08), 0.03, 21), Vector2(2, 2), 0.95)
+	var rest := Psx.mat(Color(0.13, 0.13, 0.14), null, Vector2.ONE, 0.9)
+	var dark := Psx.mat(Color(0.02, 0.02, 0.025), null, Vector2.ONE, 1.0)
+	var dash := Psx.mat(Color(0.05, 0.05, 0.055), null, Vector2.ONE, 0.6)
+	var belt: float = it["belt"]
+	var roof: float = it["roof"]
+	var length: float = float(it["dash"]) - float(it["back"])
+	var mid_z: float = (float(it["dash"]) + float(it["back"])) * 0.5
+	var add := func(size: Vector3, pos: Vector3, m: Material, rot_x := 0.0):
+		var b := BoxMesh.new()
+		b.size = size
+		var mi := MeshInstance3D.new()
+		mi.mesh = b
+		mi.material_override = m
+		mi.position = pos
+		mi.rotation.x = rot_x
+		model.add_child(mi)
+	add.call(Vector3(1.38, 0.04, length), Vector3(0, belt - 0.12, mid_z), dark)          # floor / tub
+	add.call(Vector3(1.38, 0.03, length), Vector3(0, roof - 0.04, mid_z), fabric)        # headliner
+	add.call(Vector3(1.36, 0.14, 0.3), Vector3(0, belt - 0.02, float(it["dash"]) - 0.12), dash)   # dash top
+	for x in [-0.36, 0.36]:                                                                   # front seats
+		add.call(Vector3(0.46, 0.62, 0.1), Vector3(x, belt - 0.12, float(it["front"]) - 0.05), fabric, -0.18)
+		add.call(Vector3(0.26, 0.17, 0.09), Vector3(x, belt + 0.27, float(it["front"]) - 0.13), rest, -0.18)
+	add.call(Vector3(1.24, 0.5, 0.1), Vector3(0, belt - 0.12, float(it["rear"])), fabric, -0.22)   # rear bench
+	for x in [-0.36, 0.36]:
+		add.call(Vector3(0.24, 0.15, 0.09), Vector3(x, belt + 0.2, float(it["rear"]) - 0.07), rest, -0.22)
+	if it["shelf"]:
+		add.call(Vector3(1.3, 0.03, 0.3), Vector3(0, belt + 0.02, float(it["back"]) + 0.05), dark)
+
+
+func _seat_driver(model: Node3D, seat: Vector3, hide_shell: bool) -> void:
 	var d := DRIVER.instantiate() as Node3D
 	d.scale = Vector3.ONE * DRIVER_SCALE
-	d.position = SEAT - Vector3(0, PELVIS_HEIGHT * DRIVER_SCALE, 0)
+	d.position = seat - Vector3(0, PELVIS_HEIGHT * DRIVER_SCALE, 0)
 	model.add_child(d)
 	Psx.convert_tree(d)
 	# the cigarette ember (only if the driver smokes): a tiny warm light glowing in the dark cab
@@ -347,8 +482,9 @@ func _seat_driver(model: Node3D) -> void:
 	dash.light_color = Color(0.45, 0.75, 1.0)
 	dash.light_energy = 1.1
 	dash.omni_range = 1.3
-	dash.position = SEAT + Vector3(0.0, 0.45, 0.55)
+	dash.position = seat + Vector3(0.0, 0.45, 0.55)
 	model.add_child(dash)
-	# The car's cabin shell is solid behind the glass; hide it so you can see in.
-	for mi in model.find_children("Cabin*pillars*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).visible = false
+	# The Midnight Hatchback's cabin shell is solid behind the glass; hide it so you can see in.
+	if hide_shell:
+		for mi in model.find_children("Cabin*pillars*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).visible = false

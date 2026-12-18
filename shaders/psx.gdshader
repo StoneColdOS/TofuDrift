@@ -14,7 +14,11 @@ uniform float emission_energy = 0.0;
 uniform bool emission_from_tex = false;
 uniform bool use_vertex_color = false;
 uniform bool crisp = false;   // pixel-art texture: hard texels at any resolution
-global uniform float psx_crisp;   // the PS2 look: every texture gets hard texels   // tint (and emission) by the mesh's vertex colours
+global uniform float psx_crisp;   // the PS2 look: every texture gets hard texels
+// The car's skin: rain beads and streaks while it's wet, mud that builds up off-road.
+uniform bool car_body = false;
+global uniform float car_wet;
+global uniform float car_dirt;   // tint (and emission) by the mesh's vertex colours
 // Car paint: a fake night-sky reflection (dark sky, a warm band of far-off town lights at the
 // horizon, the odd moving streak) added on top, stronger at glancing angles. 0 = off.
 uniform float gloss : hint_range(0.0, 2.0) = 0.0;
@@ -71,10 +75,39 @@ void fragment() {
 		e *= COLOR.rgb;
 	}
 	EMISSION = e * emission_energy;
-	if (gloss > 0.0) {
+	float shine = gloss;
+	if (car_body) {
+		vec3 op = grid_pos;                                   // car model space
+		vec3 nw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		// mud: caked along the sills and bumpers, flecks higher up the more you go off-road
+		float low = 1.0 - smoothstep(0.1, 0.55, op.y);       // sills, bumpers, wheel arches
+		float mid = 1.0 - smoothstep(0.4, 0.95, op.y);       // flecks thrown up the doors
+		float n1 = fract(sin(dot(floor(op * 22.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+		float n2 = fract(sin(dot(floor(op * 7.0), vec3(39.3468, 11.135, 83.155))) * 43758.5453);
+		float band = smoothstep(0.0, 1.0, car_dirt * 1.6 * low - n2 * 0.5);   // ragged edge, not a stripe
+		float fleck = step(1.0 - car_dirt * 0.3 * mid, n1);
+		float mud = clamp(max(band, fleck * 0.85), 0.0, 1.0);
+		ALBEDO = mix(ALBEDO, vec3(0.13, 0.1, 0.065), mud * 0.9);
+		ROUGHNESS = mix(ROUGHNESS, 1.0, mud);
+		shine *= 1.0 - mud;
+		// rain: round beads on top, drawn-out streaks down the sides, the paint a touch darker
+		bool top = abs(nw.y) > 0.6;
+		vec2 bp = top ? op.xz : (abs(nw.x) > 0.5 ? op.zy : op.xy);
+		vec2 g = bp * (top ? vec2(30.0) : vec2(30.0, 10.0));
+		vec2 cell = floor(g);
+		float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+		vec2 off = vec2(fract(h * 13.7), fract(h * 71.3)) - 0.5;
+		vec2 d = (fract(g) - 0.5 - off * 0.4) * (top ? vec2(1.0) : vec2(1.0, 0.5));
+		float bead = step(0.5, h) * smoothstep(0.2, 0.08, length(d)) * car_wet * (1.0 - mud);
+		ALBEDO *= 1.0 - 0.12 * car_wet;
+		ROUGHNESS = mix(ROUGHNESS, 0.06, car_wet * 0.6 * (1.0 - mud));
+		EMISSION += vec3(0.55, 0.6, 0.7) * bead * 0.06;
+		shine *= 1.0 + 0.4 * car_wet;
+	}
+	if (shine > 0.0) {
 		vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
-		EMISSION += night_reflection(reflect(-v, n), dot(NORMAL, VIEW)) * gloss;
+		EMISSION += night_reflection(reflect(-v, n), dot(NORMAL, VIEW)) * shine;
 	}
 	if (grid_flash > 0.001) {
 		vec3 p = grid_pos / grid_size;

@@ -1,4 +1,5 @@
 ## Chase camera that follows the car's direction of travel, so drifts show the car sideways.
+## B (V on keyboard) cycles: CHASE -> FAR -> BUMPER.
 class_name ChaseCam
 extends Camera3D
 
@@ -6,7 +7,10 @@ extends Camera3D
 @export var height := 3.3
 
 var target: Car
+var mode := 0
+const MODES := [["CHASE", 4.6, 3.3], ["FAR", 7.0, 4.2], ["BUMPER", 0.0, 0.0]]
 var _started := false
+var _dir := Vector3.FORWARD
 var _shake := 0.0
 
 
@@ -29,12 +33,29 @@ func shake(amount: float) -> void:
 func _physics_process(dt: float) -> void:
 	if target == null:
 		return
+	if Input.is_action_just_pressed("cam_mode"):
+		mode = (mode + 1) % MODES.size()
+		_started = false
 	var h := target.heading
 	var car_fwd := Vector3(-sin(h), 0.0, -cos(h))
 	var move := Vector3(target.vel.x, 0.0, target.vel.y)
-	var dir := car_fwd
+	var want := car_fwd
 	if move.length() > 3.0:
-		dir = (car_fwd * 0.35 + move.normalized() * 0.65).normalized()
+		want = (car_fwd * 0.35 + move.normalized() * 0.65).normalized()
+	# ease round to the new direction instead of snapping: drifts swing in smoothly
+	if not _started:
+		_dir = want
+	_dir = _dir.slerp(want, 1.0 - exp(-4.5 * dt)).normalized()
+	var dir := _dir
+	if MODES[mode][0] == "BUMPER":
+		# low on the nose, looking down the road: the car's own pitch and roll come through
+		var xf := target.body().global_transform
+		global_transform = xf * Transform3D(Basis(), Vector3(0, 0.58, target.front_z - 0.12))   # just ahead of the bumper
+		fov = lerpf(fov, 74.0 + clampf(absf(target.speed) / target.max_speed, 0.0, 1.0) * 12.0, 1.0 - exp(-3.0 * dt))
+		_started = true
+		return
+	distance = MODES[mode][1]
+	height = MODES[mode][2]
 	var desired := target.global_position - dir * distance + Vector3.UP * height
 	desired = _clear_view(target.global_position + Vector3.UP * 1.0, desired)
 	if "--cam=side" in OS.get_cmdline_user_args():   # capture-only: beauty shot through the driver's window

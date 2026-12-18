@@ -9,13 +9,16 @@ class_name CarFx
 extends Node3D
 
 # positions in the car's own space (forward is -Z, right-hand drive: the driver sits on +X)
-const MOUTH := Vector3(0.33, 1.15, 0.2)
-const WINDOW := Vector3(0.78, 1.08, 0.05)
-const RADIO := Vector3(0.0, 0.92, -0.62)
 
 var car: Car
 var cabin := true                # can you see into the car? (driver, cigarette, radio)
 var exhaust := Vector3(0.48, 0.22, 2.03)
+var seat := Vector3(0.36, 0.62, 0.12)          # driver's pelvis, in car space
+var radio_at := Vector3(0.0, 0.92, -0.62)
+var MOUTH: Vector3:
+	get: return seat + Vector3(-0.03, 0.53, 0.08)
+var WINDOW: Vector3:
+	get: return seat + Vector3(0.42, 0.46, -0.07)
 var _shadow: MeshInstance3D
 var _rng := RandomNumberGenerator.new()
 var _puffs: Array = []           # [MeshInstance3D, StandardMaterial3D, vel, age, life, size0, size1, alpha, color]
@@ -321,7 +324,7 @@ func _smoke(dt: float) -> void:
 ## Faces back into the cabin, so from the chase cam you catch its glow through the rear glass.
 func _radio() -> void:
 	var g := Node3D.new()
-	g.position = RADIO
+	g.position = radio_at
 	g.rotation.x = -0.35
 	add_child(g)
 	var face := MeshInstance3D.new()

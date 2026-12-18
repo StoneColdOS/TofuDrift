@@ -1,16 +1,21 @@
 ## The garage: every car you can drive, and which one you're in. Press X (C on keyboard) to swap.
-## Each entry: model file, a display name, whether you can see into the cabin (the driver, his
-## cigarette and the dash radio only exist in a car with real glass), and paint tuning.
+## Each entry: model file, a display name, paint tuning, where the driver sits, and (for cars
+## with a painted greenhouse) the interior to build behind real glass.
 class_name Cars
 extends RefCounted
 
 const LIST := [
 	{"name": "Midnight Hatchback", "scene": "res://assets/car/midnight_hatchback_refined.glb",
-	 "cabin": true, "pixel": false, "gloss": 1.4},
+	 "pixel": false, "gloss": 1.4, "seat": Vector3(-0.36, 0.62, -0.12), "hide_shell": true},
+	# The pixel-art cars come with a flat painted greenhouse; the game swaps the painted windows for
+	# real glass and builds an interior behind it. Interior numbers are in the model's own space
+	# (+Z = front, metres): beltline and roof height, front seat back and rear bench positions.
 	{"name": "EK9 Hatchback", "scene": "res://assets/car/ek9_hatchback.glb",
-	 "cabin": false, "pixel": true, "gloss": 1.1},
+	 "pixel": true, "gloss": 1.1, "seat": Vector3(-0.36, 0.5, 0.02),
+	 "interior": {"belt": 0.98, "roof": 1.38, "dash": 0.42, "front": 0.0, "rear": -1.0, "back": -1.2, "shelf": false}},
 	{"name": "Blue Sedan", "scene": "res://assets/car/blue_sedan.glb",
-	 "cabin": false, "pixel": true, "gloss": 1.1},
+	 "pixel": true, "gloss": 1.1, "seat": Vector3(-0.36, 0.5, 0.05),
+	 "interior": {"belt": 0.98, "roof": 1.38, "dash": 0.42, "front": 0.0, "rear": -0.72, "back": -0.9, "shelf": true}},
 ]
 
 static var current := 0

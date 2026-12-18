@@ -45,6 +45,7 @@ static func convert_tree(root: Node, object_grid := false, grid_color := Color(0
 			if src is BaseMaterial3D:
 				var m := from_base(src)
 				if object_grid and m is ShaderMaterial:
+					m.set_shader_parameter("car_body", not m.has_meta("lamp"))
 					m.set_shader_parameter("grid_object_space", true)
 					m.set_shader_parameter("grid_size", 0.35)
 					m.set_shader_parameter("grid_color", grid_color)
@@ -56,14 +57,11 @@ const GLASS := preload("res://shaders/car_glass.gdshader")
 
 static func from_base(b: BaseMaterial3D) -> Material:
 	var lname := b.resource_name.to_lower()
-	if ("glass" in lname or "windshield" in lname) and not pixel_art:
-		return _glass(b)
+	if "glass" in lname or "windshield" in lname or ("window" in lname and "gasket" not in lname):
+		return _glass(b)   # every car gets real glass now (the interior is built behind it)
 	var m := mat(b.albedo_color, b.albedo_texture, Vector2(b.uv1_scale.x, b.uv1_scale.y), b.roughness)
 	if pixel_art and b.albedo_texture:
 		m.set_shader_parameter("crisp", true)
-	if pixel_art and ("glass" in lname or "windshield" in lname):
-		m.set_shader_parameter("roughness", 0.1)
-		m.set_shader_parameter("gloss", 0.9)   # painted interior behind a reflective pane
 	m.set_shader_parameter("metallic", b.metallic)
 	if b.emission_enabled:
 		m.set_shader_parameter("emission", b.emission)
@@ -94,6 +92,7 @@ static func from_base(b: BaseMaterial3D) -> Material:
 	if lamp > 0.0:
 		m.set_shader_parameter("emission_from_tex", true)
 		m.set_shader_parameter("emission_energy", lamp)
+		m.set_meta("lamp", "head" if "headlight" in n else "tail")
 	return m
 
 

@@ -248,7 +248,24 @@ func zone_at(road_name: String, i: int, side: float) -> Vector3:
 
 # ---------------------------------------------------------------- frame
 
+var car_dirt := 0.0
+var _wet := 0.0
+
+
+## Mud builds up while you're off the tarmac at speed; rain slowly rinses it. The paint is wet
+## while it rains and dries off a minute or so after.
+func _weather_on_car(dt: float) -> void:
+	if not on_pavement(car.position) and absf(car.speed) > 3.0:
+		car_dirt = minf(car_dirt + dt * 0.035 * clampf(absf(car.speed) / 15.0, 0.3, 1.5), 1.0)
+	var rain := weather.rain if weather else 0.0
+	car_dirt = maxf(car_dirt - dt * 0.003 * rain, 0.0)
+	_wet = move_toward(_wet, rain, dt * (0.2 if rain > _wet else 0.015))
+	RenderingServer.global_shader_parameter_set("car_dirt", car_dirt)
+	RenderingServer.global_shader_parameter_set("car_wet", _wet)
+
+
 func _physics_process(dt: float) -> void:
+	_weather_on_car(dt)
 	_feed_food(dt)
 	if not "--autopilot" in OS.get_cmdline_user_args():
 		return
@@ -881,7 +898,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (flick hard or tap LT in a turn to drift)  RT gas  LT brake  RS extra angle  Y reset  X swap car  L3 perf\nkeys: arrows/WASD (tap S in a turn to drift)  Z/X extra angle  R reset  C swap car  TAB showroom  F3 perf"
+	_hud_hint.text = "LS steer (flick hard or tap LT in a turn to drift)  RT gas  LT brake  RS extra angle  Y reset  X car  B camera  L3 perf\nkeys: arrows/WASD (tap S in a turn to drift)  Z/X extra angle  R reset  C car  V camera  TAB showroom  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

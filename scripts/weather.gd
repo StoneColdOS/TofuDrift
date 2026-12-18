@@ -5,7 +5,8 @@ class_name Weather
 extends Node3D
 
 const DROPS := 900
-const FOG := Color(0.17, 0.18, 0.22)    # pale enough to read as fog, not just "more night"
+const FOG := Color(0.17, 0.18, 0.22)
+const SKY_TOP := Color(0.02, 0.025, 0.07)   # skyline shader's sky_top    # pale enough to read as fog, not just "more night"
 const DRY_ROUGH := {"road": 0.55, "asphalt": 0.55, "gravel": 1.0}
 const WET_ROUGH := {"road": 0.28, "asphalt": 0.3, "gravel": 0.6}
 
@@ -24,11 +25,12 @@ func build() -> void:
 	env.fog_light_color = FOG
 	env.fog_light_energy = 1.0
 	env.fog_density = 0.022
-	env.fog_sky_affect = 0.85
+	env.fog_sky_affect = 1.0     # the open sky above the skyline ring is pure fog (no seam at its top edge)
 	env.fog_height = 12.0
 	env.fog_height_density = 0.035
 	env.background_color = Color(0.05, 0.055, 0.08)
-	RenderingServer.global_shader_parameter_set("haze_color", FOG)
+	# the skyline shader works in linear light; convert so its haze matches the fog exactly
+	RenderingServer.global_shader_parameter_set("haze_color", FOG.srgb_to_linear())
 	# rain streaks
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.025, 0.9)
@@ -76,4 +78,6 @@ func _apply() -> void:
 	for k in DRY_ROUGH:
 		Road.mat(k).set_shader_parameter("roughness", lerpf(DRY_ROUGH[k], WET_ROUGH[k], clampf(rain * 1.5, 0.0, 1.0)))
 	env.fog_density = lerpf(0.02, 0.026, rain)
-	RenderingServer.global_shader_parameter_set("sky_haze", lerpf(0.55, 0.9, rain))
+	var haze := lerpf(0.75, 0.95, rain)
+	RenderingServer.global_shader_parameter_set("sky_haze", haze)
+	env.background_color = FOG   # (fully fogged anyway: the open sky above the ring is fog colour)

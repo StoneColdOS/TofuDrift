@@ -5,14 +5,14 @@ extends Node
 ## Internal render sizes (16:9). The picture is scaled up to the screen with hard pixels.
 ## Default is 1280x720 smooth. Retro mode drops to 640x360 with PS1 wobble and no edge smoothing.
 const RESOLUTIONS: Array[Vector2i] = [Vector2i(480, 270), Vector2i(640, 360), Vector2i(960, 540), Vector2i(1280, 720)]
-var res_index := 3
+var res_index := 2
 var retro := false
 ## The overall look, cycled with RB (5) in the perf overlay:
 ##   0 SMOOTH  1280x720, edge smoothing, filtered textures
 ##   1 PS2     960x540, light edge smoothing, every texture crisp (hard texels), no wobble
 ##   2 PS1     640x360, no smoothing, wobbling vertices, hard texels
 const LOOKS := ["SMOOTH", "PS2", "PS1"]
-var look := 0
+var look := 1                    # start in the PS2 look
 
 const DEADZONE := 0.15
 
@@ -35,6 +35,8 @@ func _ready() -> void:
 	_axis("drift_right", JOY_AXIS_RIGHT_X, 1.0)
 	_keys("reset", [KEY_R])
 	_keys("next_car", [KEY_C])
+	_keys("cam_mode", [KEY_V])
+	_button("cam_mode", JOY_BUTTON_B)
 	_button("next_car", JOY_BUTTON_X)
 	_button("reset", JOY_BUTTON_Y)
 	_keys("toggle_scene", [KEY_TAB])
