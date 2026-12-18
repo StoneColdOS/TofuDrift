@@ -31,5 +31,35 @@ for o in bpy.data.objects:
     bmesh.ops.delete(bm, geom=kill, context="FACES")
     bm.to_mesh(o.data)
     bm.free()
+# ...and the body's flat deck at window height under the cabin (between the windscreen and the
+# rear glass), so the seats below the beltline show through the side glass.
+ws_max, rear_min = -0.4, 1.1
+for o in bpy.data.objects:
+    for m in o.data.materials:
+        if not m:
+            continue
+        n = m.name.lower()
+        ys = [(o.matrix_world @ v.co).y for v in o.data.vertices]
+        if "windshield" in n and ys:
+            ws_max = max(ys)
+        if "rear glass" in n and ys:
+            rear_min = min(ys)
+for o in bpy.data.objects:
+    if "body shell" not in o.name.lower():
+        continue
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    mw = o.matrix_world
+    kill = []
+    for f in bm.faces:
+        c = mw @ f.calc_center_median()
+        nz = (mw.to_3x3() @ f.normal).normalized().z
+        if nz > 0.85 and c.z > 0.95 and ws_max - 0.02 < c.y < rear_min + 0.02 and abs(c.x) < 0.78:
+            kill.append(f)
+    removed += len(kill)
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bm.to_mesh(o.data)
+    bm.free()
+print("cabin span (blender y):", round(ws_max, 2), round(rear_min, 2))
 print("removed faces:", removed, "windows:", len(windows))
 bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_apply=True, export_yup=True)

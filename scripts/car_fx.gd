@@ -366,9 +366,9 @@ func _radio() -> void:
 	g.add_child(h)
 	# its glow fills the cabin: that warm wash is what you see through the rear glass
 	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.62, 0.28)
-	l.light_energy = 2.2
-	l.omni_range = 1.6
+	l.light_color = Color(1.0, 0.72, 0.45)
+	l.light_energy = 0.7
+	l.omni_range = 1.1
 	l.position = Vector3(0, 0.05, 0.15)
 	g.add_child(l)
 

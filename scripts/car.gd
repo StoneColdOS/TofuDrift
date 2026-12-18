@@ -111,7 +111,7 @@ func _build_visual() -> void:
 	Psx.pixel_art = false
 	Psx.paint_gloss = 1.4
 	if car_spec.has("interior"):
-		_interior(model, car_spec["interior"])
+		_interior(model, car_spec["interior"], car_spec["seat"])
 	_seat_driver(model, car_spec["seat"], car_spec.get("hide_shell", false))
 	for n in model.find_children("Wheel*", "", true, false):
 		var nd := n as Node3D
@@ -175,7 +175,8 @@ func _build_visual() -> void:
 	fx.seat = Vector3(-st.x, st.y, -st.z)      # model space -> car space (model is turned around)
 	if car_spec.has("interior"):
 		var it: Dictionary = car_spec["interior"]
-		fx.radio_at = Vector3(0.0, float(it["belt"]) + 0.08, -(float(it["dash"]) - 0.22))
+		# in the centre stack of the kit's dash
+		fx.radio_at = Vector3(0.0, st.y - 0.33 + 0.58, -(float(it["dash"]) - 0.05 - 0.28))
 	fx.exhaust = _exhaust_point(model, rear)
 	_visual.add_child(fx)
 	fx.build()
@@ -428,38 +429,73 @@ func _bump(strength: float) -> void:
 	_pitch_v -= clampf(strength * 0.05, 0.0, 0.5)
 
 
-## A cabin for cars that came with painted windows: dark headliner and floor, front seats and a
-## rear bench with headrests, a dash, a parcel shelf on the sedan. Simple shapes, but it gives the
-## glass something to look into, so the car stops reading as a solid painted block.
-func _interior(model: Node3D, it: Dictionary) -> void:
-	var fabric := Psx.mat(Color.WHITE, Psx.noise_tex(16, Color(0.07, 0.07, 0.08), 0.03, 21), Vector2(2, 2), 0.95)
-	var rest := Psx.mat(Color(0.13, 0.13, 0.14), null, Vector2.ONE, 0.9)
-	var dark := Psx.mat(Color(0.02, 0.02, 0.025), null, Vector2.ONE, 1.0)
-	var dash := Psx.mat(Color(0.05, 0.05, 0.055), null, Vector2.ONE, 0.6)
+## A cabin for cars that came with painted windows: a dark tub (floor, door panels, firewall),
+## a fabric headliner, and the interior kit placed to fit: grey bucket seats, rear bench, dash
+## with glowing gauges, steering wheel on the driver's side, centre console.
+const KIT := preload("res://assets/car/interior_kit.glb")
+
+
+func _interior(model: Node3D, it: Dictionary, seat: Vector3) -> void:
 	var belt: float = it["belt"]
 	var roof: float = it["roof"]
-	var length: float = float(it["dash"]) - float(it["back"])
-	var mid_z: float = (float(it["dash"]) + float(it["back"])) * 0.5
-	var add := func(size: Vector3, pos: Vector3, m: Material, rot_x := 0.0):
-		var b := BoxMesh.new()
-		b.size = size
-		var mi := MeshInstance3D.new()
-		mi.mesh = b
-		mi.material_override = m
-		mi.position = pos
-		mi.rotation.x = rot_x
-		model.add_child(mi)
-	add.call(Vector3(1.38, 0.04, length), Vector3(0, belt - 0.12, mid_z), dark)          # floor / tub
-	add.call(Vector3(1.38, 0.03, length), Vector3(0, roof - 0.04, mid_z), fabric)        # headliner
-	add.call(Vector3(1.36, 0.14, 0.3), Vector3(0, belt - 0.02, float(it["dash"]) - 0.12), dash)   # dash top
-	for x in [-0.36, 0.36]:                                                                   # front seats
-		add.call(Vector3(0.46, 0.62, 0.1), Vector3(x, belt - 0.12, float(it["front"]) - 0.05), fabric, -0.18)
-		add.call(Vector3(0.26, 0.17, 0.09), Vector3(x, belt + 0.27, float(it["front"]) - 0.13), rest, -0.18)
-	add.call(Vector3(1.24, 0.5, 0.1), Vector3(0, belt - 0.12, float(it["rear"])), fabric, -0.22)   # rear bench
+	var dash_z: float = it["dash"]
+	var back_z: float = it["back"]
+	var floor_y := seat.y - 0.33
+	var mid_z := (dash_z + back_z) * 0.5
+	var length := dash_z - back_z + 0.3
+	# the tub: one box seen from inside (front faces culled), so nothing shows through to the shell
+	var tub_m := StandardMaterial3D.new()
+	tub_m.albedo_color = Color(0.05, 0.05, 0.055)
+	tub_m.roughness = 1.0
+	tub_m.cull_mode = BaseMaterial3D.CULL_FRONT
+	var tub := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(1.44, roof - floor_y + 0.1, length)
+	tub.mesh = tb
+	tub.material_override = tub_m
+	tub.position = Vector3(0, (floor_y + roof) * 0.5, mid_z)
+	model.add_child(tub)
+	var liner := MeshInstance3D.new()
+	var lb := BoxMesh.new()
+	lb.size = Vector3(1.38, 0.03, length - 0.3)
+	liner.mesh = lb
+	liner.material_override = Psx.mat(Color(0.32, 0.32, 0.33), null, Vector2.ONE, 0.95)
+	liner.position = Vector3(0, roof - 0.04, mid_z)
+	model.add_child(liner)
+	var kit := KIT.instantiate() as Node3D
+	var pieces := {}
+	for c in kit.get_children():
+		pieces[String(c.name)] = c
+	var place := func(piece: String, pos: Vector3) -> Node3D:
+		var src: Node3D = pieces[piece]
+		var n := src.duplicate() as Node3D
+		n.position = pos
+		model.add_child(n)
+		Psx.convert_tree(n)
+		return n
 	for x in [-0.36, 0.36]:
-		add.call(Vector3(0.24, 0.15, 0.09), Vector3(x, belt + 0.2, float(it["rear"]) - 0.07), rest, -0.22)
+		place.call("Seat", Vector3(x, floor_y, seat.z))
+	place.call("RearBench", Vector3(0, floor_y, float(it["rear"])))
+	place.call("Dash", Vector3(0, floor_y, dash_z - 0.05))
+	place.call("Wheel", Vector3(seat.x, floor_y + 0.78, seat.z + 0.5))
+	place.call("Console", Vector3(0, floor_y, seat.z + 0.1))
+	# the gauges glow green (the kit's emission doesn't survive the material conversion)
+	var g := MeshInstance3D.new()
+	var gb := BoxMesh.new()
+	gb.size = Vector3(0.32, 0.09, 0.01)
+	g.mesh = gb
+	g.material_override = Psx.glow(Color(0.35, 1.0, 0.55), 2.5)
+	g.position = Vector3(seat.x, floor_y + 0.76, dash_z - 0.05 - 0.222)
+	model.add_child(g)
+	kit.free()
 	if it["shelf"]:
-		add.call(Vector3(1.3, 0.03, 0.3), Vector3(0, belt + 0.02, float(it["back"]) + 0.05), dark)
+		var sh := MeshInstance3D.new()
+		var sb := BoxMesh.new()
+		sb.size = Vector3(1.3, 0.03, 0.3)
+		sh.mesh = sb
+		sh.material_override = Psx.mat(Color(0.05, 0.05, 0.055))
+		sh.position = Vector3(0, belt + 0.02, back_z + 0.12)
+		model.add_child(sh)
 
 
 func _seat_driver(model: Node3D, seat: Vector3, hide_shell: bool) -> void:

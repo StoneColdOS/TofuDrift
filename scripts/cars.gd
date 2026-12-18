@@ -9,13 +9,14 @@ const LIST := [
 	 "pixel": false, "gloss": 1.4, "seat": Vector3(-0.36, 0.62, -0.12), "hide_shell": true},
 	# The pixel-art cars come with a flat painted greenhouse; the game swaps the painted windows for
 	# real glass and builds an interior behind it. Interior numbers are in the model's own space
-	# (+Z = front, metres): beltline and roof height, front seat back and rear bench positions.
+	# (+Z = front, metres): beltline and roof height, where the windscreen and rear glass meet the
+	# body (the cabin runs between them), and where the rear bench sits.
 	{"name": "EK9 Hatchback", "scene": "res://assets/car/ek9_hatchback.glb",
 	 "pixel": true, "gloss": 1.1, "seat": Vector3(-0.36, 0.5, 0.02),
-	 "interior": {"belt": 0.98, "roof": 1.38, "dash": 0.42, "front": 0.0, "rear": -1.0, "back": -1.2, "shelf": false}},
+	 "interior": {"belt": 0.98, "roof": 1.38, "dash": 0.39, "rear": -0.78, "back": -1.18, "shelf": false}},
 	{"name": "Blue Sedan", "scene": "res://assets/car/blue_sedan.glb",
 	 "pixel": true, "gloss": 1.1, "seat": Vector3(-0.36, 0.5, 0.05),
-	 "interior": {"belt": 0.98, "roof": 1.38, "dash": 0.42, "front": 0.0, "rear": -0.72, "back": -0.9, "shelf": true}},
+	 "interior": {"belt": 0.98, "roof": 1.38, "dash": 0.4, "rear": -0.5, "back": -0.89, "shelf": true}},
 ]
 
 static var current := 0
