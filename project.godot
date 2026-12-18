@@ -47,6 +47,11 @@ environment/defaults/default_clear_color=Color(0.03, 0.04, 0.09, 1)
 
 [shader_globals]
 
+psx_crisp={
+"type": "float",
+"value": 0.0
+}
+
 sky_haze={
 "type": "float",
 "value": 0.0

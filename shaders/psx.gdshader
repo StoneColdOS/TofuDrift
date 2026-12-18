@@ -12,7 +12,9 @@ uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
 uniform bool emission_from_tex = false;
-uniform bool use_vertex_color = false;   // tint (and emission) by the mesh's vertex colours
+uniform bool use_vertex_color = false;
+uniform bool crisp = false;   // pixel-art texture: hard texels at any resolution
+global uniform float psx_crisp;   // the PS2 look: every texture gets hard texels   // tint (and emission) by the mesh's vertex colours
 // Car paint: a fake night-sky reflection (dark sky, a warm band of far-off town lights at the
 // horizon, the odd moving streak) added on top, stronger at glancing angles. 0 = off.
 uniform float gloss : hint_range(0.0, 2.0) = 0.0;
@@ -46,11 +48,13 @@ void fragment() {
 	vec3 t = vec3(1.0);
 	if (has_tex) {
 		vec2 uv = UV;
-		if (psx_retro > 0.5) {   // hard texels, the PS1 way
+		if (psx_retro > 0.5 || crisp || psx_crisp > 0.5) {   // hard texels, the PS1 way (mip chosen from the real UV)
 			vec2 ts = vec2(textureSize(albedo_tex, 0));
 			uv = (floor(uv * ts) + 0.5) / ts;
+			t = textureGrad(albedo_tex, uv, dFdx(UV), dFdy(UV)).rgb;
+		} else {
+			t = texture(albedo_tex, uv).rgb;
 		}
-		t = texture(albedo_tex, uv).rgb;
 		c.rgb *= t;
 	}
 	if (use_vertex_color) {

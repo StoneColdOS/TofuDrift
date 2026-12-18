@@ -9,12 +9,14 @@ class_name CarFx
 extends Node3D
 
 # positions in the car's own space (forward is -Z, right-hand drive: the driver sits on +X)
-const EXHAUST := Vector3(0.48, 0.22, 2.03)
 const MOUTH := Vector3(0.33, 1.15, 0.2)
 const WINDOW := Vector3(0.78, 1.08, 0.05)
 const RADIO := Vector3(0.0, 0.92, -0.62)
 
 var car: Car
+var cabin := true                # can you see into the car? (driver, cigarette, radio)
+var exhaust := Vector3(0.48, 0.22, 2.03)
+var _shadow: MeshInstance3D
 var _rng := RandomNumberGenerator.new()
 var _puffs: Array = []           # [MeshInstance3D, StandardMaterial3D, vel, age, life, size0, size1, alpha, color]
 var _free: Array = []
@@ -56,8 +58,10 @@ func build() -> void:
 	for k in 70:
 		_free.append(_new_puff())
 	_backfire_parts()
-	_cigarette()
-	_radio()
+	_shadow_blob()
+	if cabin:
+		_cigarette()
+		_radio()
 
 
 # ---------------------------------------------------------------- puffs (vapour and smoke)
@@ -144,7 +148,7 @@ func _backfire_parts() -> void:
 	fm.emission = Color(1.0, 0.45, 0.1)
 	fm.emission_energy_multiplier = 6.0
 	_flame.material_override = fm
-	_flame.position = EXHAUST + Vector3(0, 0, 0.42)
+	_flame.position = exhaust + Vector3(0, 0, 0.42)
 	_flame.rotation = Vector3(PI * 0.5, 0, 0)   # the wide end points out the back
 	_flame.visible = false
 	add_child(_flame)
@@ -152,14 +156,14 @@ func _backfire_parts() -> void:
 	core.position = Vector3(0, 0.1, 0)
 	_flame.add_child(core)
 	_flame_light = OmniLight3D.new()
-	_flame_light.position = EXHAUST + Vector3(0, 0.2, 0.5)
+	_flame_light.position = exhaust + Vector3(0, 0.2, 0.5)
 	_flame_light.light_color = Color(1.0, 0.5, 0.2)
 	_flame_light.omni_range = 5.0
 	_flame_light.light_energy = 0.0
 	add_child(_flame_light)
 	_audio = AudioStreamPlayer3D.new()
 	_audio.stream = _pop_sound()
-	_audio.position = EXHAUST
+	_audio.position = exhaust
 	_audio.unit_size = 8.0
 	_audio.max_polyphony = 3
 	_audio.volume_db = -2.0
@@ -199,7 +203,7 @@ func _exhaust(dt: float) -> void:
 		_vapor_t = lerpf(0.16, 0.05, thr)
 		var back := car.global_transform.basis.z
 		var v := _car_vel() * 0.35 + back * lerpf(0.6, 2.0, thr) + Vector3(_rng.randf_range(-0.2, 0.2), 0.25, _rng.randf_range(-0.2, 0.2))
-		_emit(EXHAUST + Vector3(0, 0, 0.1), v, _rng.randf_range(1.8, 2.6), 0.25, lerpf(1.5, 2.3, thr), lerpf(0.35, 0.5, thr), Color(0.7, 0.72, 0.78))
+		_emit(exhaust + Vector3(0, 0, 0.1), v, _rng.randf_range(1.8, 2.6), 0.25, lerpf(1.5, 2.3, thr), lerpf(0.35, 0.5, thr), Color(0.7, 0.72, 0.78))
 	# backfire: stab the throttle at speed, or lift off hard when you're really moving
 	_pop_cool -= dt
 	var spd := absf(car.speed)
@@ -238,7 +242,7 @@ func _pop() -> void:
 	_audio.pitch_scale = _rng.randf_range(0.8, 1.25)
 	_audio.play()
 	var back := car.global_transform.basis.z
-	_emit(EXHAUST + Vector3(0, 0, 0.3), _car_vel() * 0.3 + back * 2.5 + Vector3.UP * 0.4, 0.9, 0.3, 1.2, 0.35, Color(0.35, 0.35, 0.38))
+	_emit(exhaust + Vector3(0, 0, 0.3), _car_vel() * 0.3 + back * 2.5 + Vector3.UP * 0.4, 0.9, 0.3, 1.2, 0.35, Color(0.35, 0.35, 0.38))
 
 
 # ---------------------------------------------------------------- the cigarette
@@ -377,10 +381,43 @@ func _radio_tick(dt: float) -> void:
 		_eq[k].position.y = -0.01 + 0.01 * v
 
 
+## A soft dark pool under the car: grounds it (no more floating), and stays on the road when you hop.
+func _shadow_blob() -> void:
+	var q := QuadMesh.new()
+	q.size = Vector2(2.3, 4.9)
+	q.orientation = PlaneMesh.FACE_Y
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0, 0, 0, 0.6)
+	m.albedo_texture = _soft
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_shadow = MeshInstance3D.new()
+	_shadow.mesh = q
+	_shadow.material_override = m
+	_shadow.top_level = true
+	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_shadow)
+
+
+func _update_shadow() -> void:
+	var p := car.global_position
+	var g := Terrain.height(p.x, p.z)
+	var up := Terrain.normal(p.x, p.z)
+	var fwd := Vector3(-sin(car.heading), 0, -cos(car.heading))
+	var back := -(fwd - up * fwd.dot(up)).normalized()
+	_shadow.global_transform = Transform3D(Basis(up.cross(back).normalized(), up, back), Vector3(p.x, g + 0.09, p.z))
+	var lift := clampf((p.y - g) / 3.0, 0.0, 1.0)   # fainter and wider in the air
+	_shadow.scale = Vector3.ONE * (1.0 + lift * 0.4)
+	(_shadow.material_override as StandardMaterial3D).albedo_color.a = 0.6 * (1.0 - lift * 0.7)
+
+
 func _process(dt: float) -> void:
 	if car == null:
 		return
 	_exhaust(dt)
-	_smoke(dt)
+	if cabin:
+		_smoke(dt)
+		_radio_tick(dt)
 	_update_puffs(dt)
-	_radio_tick(dt)
+	_update_shadow()

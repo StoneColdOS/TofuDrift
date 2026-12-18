@@ -4,7 +4,8 @@
 class_name Car
 extends Node3D
 
-const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
+signal car_changed(car_name: String)
+
 const WHEEL_RADIUS := 0.31
 const DRIVER := preload("res://assets/driver/civilian_seated.glb")   # placeholder driver (monkey: assets/monkey/)
 const DRIVER_SCALE := 0.75   # ~1.4 m: the hatch is a little small, so is everyone in it
@@ -61,20 +62,58 @@ var _front: Array[Node3D] = []
 
 
 func _ready() -> void:
+	_build_visual()
+
+
+## Swap to the next car in the garage, in place (keeps speed, heading, everything).
+func next_car() -> void:
+	Cars.next()
+	_build_visual()
+	car_changed.emit(Cars.spec()["name"])
+
+
+## Everything you see of the car: the model (from the garage), driver if the cabin is visible,
+## lights placed from the body's own size, and the effects (exhaust, shadow, smoke, radio).
+func _build_visual() -> void:
+	if _visual:
+		_visual.queue_free()
+	_wheels.clear()
+	_front.clear()
+	var car_spec := Cars.spec()
 	_visual = Node3D.new()
 	add_child(_visual)
-	var model := MODEL.instantiate() as Node3D
+	var model := (load(car_spec["scene"]) as PackedScene).instantiate() as Node3D
 	model.rotation.y = PI  # model faces +Z; game forward is -Z
 	_visual.add_child(model)
+	Psx.pixel_art = car_spec["pixel"]
+	Psx.paint_gloss = car_spec["gloss"]
 	Psx.convert_tree(model, true, Color(0.3, 1.0, 0.45))
-	_seat_driver(model)
-	for n in model.find_children("Wheel pivot*", "", true, false):
-		_wheels.append(n)
-		if n.position.z > 0.0:
-			_front.append(n)
+	Psx.pixel_art = false
+	Psx.paint_gloss = 1.4
+	if car_spec["cabin"]:
+		_seat_driver(model)
+	for n in model.find_children("Wheel*", "", true, false):
+		var nd := n as Node3D
+		if nd == null or (nd.get_parent() is Node3D and String(nd.get_parent().name).begins_with("Wheel")):
+			continue   # a part inside a wheel pivot, not the wheel itself
+		_wheels.append(nd)
+		if nd.position.z > 0.0:
+			_front.append(nd)
+	# size of the body, in car space (forward = -Z)
+	var box := AABB()
+	var first := true
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		var xf := _visual.global_transform.affine_inverse() * m.global_transform if is_inside_tree() else _rel(m, _visual)
+		var bb := xf * m.get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+	var front := box.position.z
+	var rear := box.end.z
+	var lamp_y := box.size.y * 0.43
 	for side in [-1.0, 1.0]:
 		var head := SpotLight3D.new()
-		head.position = Vector3(side * 0.55, 0.62, -1.95)
+		head.position = Vector3(side * 0.55, lamp_y, front + 0.1)
 		head.rotation.x = -0.16
 		head.spot_range = 40.0
 		head.spot_angle = 34.0
@@ -83,18 +122,42 @@ func _ready() -> void:
 		_visual.add_child(head)
 	for side in [-1.0, 1.0]:
 		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.45, 0.7)
-		th.position = Vector3(side * 0.6, 0.66, 2.0)
+		th.position = Vector3(side * 0.6, lamp_y + 0.04, rear)
 		_visual.add_child(th)
 	var tail := OmniLight3D.new()
-	tail.position = Vector3(0, 0.6, 2.1)
+	tail.position = Vector3(0, lamp_y, rear + 0.1)
 	tail.omni_range = 3.5
 	tail.light_energy = 0.5
 	tail.light_color = Color(1.0, 0.15, 0.12)
 	_visual.add_child(tail)
 	fx = CarFx.new()
 	fx.car = self
+	fx.cabin = car_spec["cabin"]
+	fx.exhaust = _exhaust_point(model, rear)
 	_visual.add_child(fx)
 	fx.build()
+
+
+func _rel(n: Node3D, root: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur and cur != root:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+## The tailpipe: the model's own exhaust tip if it has one, else a guess under the rear bumper.
+func _exhaust_point(model: Node3D, rear: float) -> Vector3:
+	for n in model.find_children("*xhaust*tip*", "Node3D", true, false):
+		var m := n as Node3D
+		var xf := _rel(m, _visual)
+		var c := xf.origin
+		if m is MeshInstance3D:
+			c = xf * (m as MeshInstance3D).get_aabb().get_center()
+		return Vector3(c.x, c.y, maxf(c.z, rear - 0.1) + 0.05)
+	return Vector3(0.48, 0.22, rear + 0.03)
 
 
 ## Set by the world: where a reset puts you (nearest road). Falls back to the spawn point.
@@ -117,6 +180,8 @@ func place(xform: Transform3D) -> void:
 
 
 func _physics_process(dt: float) -> void:
+	if Input.is_action_just_pressed("next_car"):
+		next_car()
 	if Input.is_action_just_pressed("reset"):
 		place(reset_hook.call() if reset_hook.is_valid() else _spawn)
 	var throttle := Input.get_action_strength("throttle")

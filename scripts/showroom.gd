@@ -2,7 +2,6 @@
 ## Right stick / J,L spins it. SELECT / TAB goes back to the road.
 extends Node3D
 
-const MODEL := preload("res://assets/car/midnight_hatchback_refined.glb")
 const MONKEY := preload("res://assets/driver/civilian.glb")   # placeholder driver, rigged with idle (1.88 m)
 const MONKEY_SCALE := 0.75                                     # matches the driver in the car
 
@@ -36,9 +35,11 @@ func _ready() -> void:
 
 	_turntable = Node3D.new()
 	add_child(_turntable)
-	var model := MODEL.instantiate() as Node3D
+	var model := (load(Cars.spec()["scene"]) as PackedScene).instantiate() as Node3D
+	Psx.pixel_art = Cars.spec()["pixel"]
 	_turntable.add_child(model)
 	Psx.convert_tree(model)
+	Psx.pixel_art = false
 	var monkey := MONKEY.instantiate() as Node3D   # the driver, standing by his car
 	monkey.position = Vector3(1.7, 0.0, 1.3)
 	monkey.rotation.y = 0.54   # faces +Z like the car, angled toward the camera

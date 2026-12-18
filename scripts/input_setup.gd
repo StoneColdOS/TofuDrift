@@ -7,6 +7,12 @@ extends Node
 const RESOLUTIONS: Array[Vector2i] = [Vector2i(480, 270), Vector2i(640, 360), Vector2i(960, 540), Vector2i(1280, 720)]
 var res_index := 3
 var retro := false
+## The overall look, cycled with RB (5) in the perf overlay:
+##   0 SMOOTH  1280x720, edge smoothing, filtered textures
+##   1 PS2     960x540, light edge smoothing, every texture crisp (hard texels), no wobble
+##   2 PS1     640x360, no smoothing, wobbling vertices, hard texels
+const LOOKS := ["SMOOTH", "PS2", "PS1"]
+var look := 0
 
 const DEADZONE := 0.15
 
@@ -28,6 +34,8 @@ func _ready() -> void:
 	_keys("drift_right", [KEY_X, KEY_L])
 	_axis("drift_right", JOY_AXIS_RIGHT_X, 1.0)
 	_keys("reset", [KEY_R])
+	_keys("next_car", [KEY_C])
+	_button("next_car", JOY_BUTTON_X)
 	_button("reset", JOY_BUTTON_Y)
 	_keys("toggle_scene", [KEY_TAB])
 	_button("toggle_scene", JOY_BUTTON_BACK)
@@ -51,8 +59,11 @@ func _ready() -> void:
 		if a.begins_with("--res="):
 			res_index = clampi(int(a.substr(6)), 0, RESOLUTIONS.size() - 1)
 		if a == "--retro":
-			retro = true
+			look = 2
 			res_index = 1
+		if a.begins_with("--look="):
+			look = int(a.substr(7))
+			res_index = [3, 2, 1][look]
 	_apply_res()
 
 
@@ -63,16 +74,27 @@ func _process(_dt: float) -> void:
 
 
 func _apply_res() -> void:
+	retro = look == 2
+	if look == 1:
+		res_index = mini(res_index, 2)
 	get_tree().root.content_scale_size = RESOLUTIONS[res_index]
-	get_tree().root.msaa_3d = Viewport.MSAA_DISABLED if retro else Viewport.MSAA_4X
-	RenderingServer.global_shader_parameter_set("psx_retro", 1.0 if retro else 0.0)
+	get_tree().root.msaa_3d = [Viewport.MSAA_4X, Viewport.MSAA_2X, Viewport.MSAA_DISABLED][look]
+	RenderingServer.global_shader_parameter_set("psx_retro", 1.0 if look == 2 else 0.0)
+	RenderingServer.global_shader_parameter_set("psx_crisp", 1.0 if look >= 1 else 0.0)
 	resolution_changed.emit()
 
 
-## Flip between the smooth look and the crunchy PS1 look.
 func set_retro(on: bool) -> void:
-	retro = on
-	res_index = 1 if on else 3
+	set_look(2 if on else 0)
+
+
+func cycle_look() -> void:
+	set_look((look + 1) % LOOKS.size())
+
+
+func set_look(l: int) -> void:
+	look = l
+	res_index = [3, 2, 1][look]
 	_apply_res()
 
 

@@ -29,6 +29,12 @@ static func glow(color: Color, energy := 3.0) -> ShaderMaterial:
 
 
 ## Swap every standard material under `root` (e.g. an imported .glb) for the PS1 shader.
+## Pixel-art models (tiny hand-painted textures): sample them with hard texels even in the smooth
+## look, and treat their painted windows as solid, glossy surfaces rather than see-through glass.
+static var pixel_art := false
+static var paint_gloss := 1.4
+
+
 static func convert_tree(root: Node, object_grid := false, grid_color := Color(0.25, 0.55, 1.0)) -> void:
 	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -50,9 +56,14 @@ const GLASS := preload("res://shaders/car_glass.gdshader")
 
 static func from_base(b: BaseMaterial3D) -> Material:
 	var lname := b.resource_name.to_lower()
-	if "glass" in lname or "windshield" in lname:
+	if ("glass" in lname or "windshield" in lname) and not pixel_art:
 		return _glass(b)
 	var m := mat(b.albedo_color, b.albedo_texture, Vector2(b.uv1_scale.x, b.uv1_scale.y), b.roughness)
+	if pixel_art and b.albedo_texture:
+		m.set_shader_parameter("crisp", true)
+	if pixel_art and ("glass" in lname or "windshield" in lname):
+		m.set_shader_parameter("roughness", 0.1)
+		m.set_shader_parameter("gloss", 0.9)   # painted interior behind a reflective pane
 	m.set_shader_parameter("metallic", b.metallic)
 	if b.emission_enabled:
 		m.set_shader_parameter("emission", b.emission)
@@ -64,7 +75,7 @@ static func from_base(b: BaseMaterial3D) -> Material:
 		m.set_shader_parameter("roughness", 0.22)
 		m.set_shader_parameter("metallic", 0.35)
 		m.set_shader_parameter("albedo", b.albedo_color.lightened(0.04))
-		m.set_shader_parameter("gloss", 1.4)
+		m.set_shader_parameter("gloss", paint_gloss)
 	elif "alloy silver" in lname or "exhaust" in lname or "mirror reflection" in lname:
 		m.set_shader_parameter("roughness", 0.25)
 		m.set_shader_parameter("gloss", 0.7)

@@ -793,6 +793,7 @@ func _spawn_car() -> void:
 	car.place(Transform3D(Basis.looking_at(r.tangents[i], Vector3.UP), r.pts[i]))
 	car.reset_hook = _reset_spot
 	car.landed.connect(_on_landed)
+	car.car_changed.connect(func(n: String): _codec.interrupt("captain", "%s, huh? Don't scratch it." % n))
 	var cam := ChaseCam.new()
 	cam.far = 1000.0
 	cam.target = car
@@ -880,7 +881,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (flick hard or tap LT in a turn to drift)  RT gas  LT brake  RS extra angle  Y reset  L3 perf\nkeys: arrows/WASD (tap S in a turn to drift)  Z/X extra angle  R reset  TAB showroom  F3 perf"
+	_hud_hint.text = "LS steer (flick hard or tap LT in a turn to drift)  RT gas  LT brake  RS extra angle  Y reset  X swap car  L3 perf\nkeys: arrows/WASD (tap S in a turn to drift)  Z/X extra angle  R reset  C swap car  TAB showroom  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:
