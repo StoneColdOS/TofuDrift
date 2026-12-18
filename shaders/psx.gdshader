@@ -102,7 +102,7 @@ void fragment() {
 		ALBEDO *= 1.0 - 0.12 * car_wet;
 		ROUGHNESS = mix(ROUGHNESS, 0.06, car_wet * 0.6 * (1.0 - mud));
 		EMISSION += vec3(0.55, 0.6, 0.7) * bead * 0.06;
-		shine *= 1.0 + 0.4 * car_wet;
+		shine *= 1.0 + 0.15 * car_wet;
 	}
 	if (shine > 0.0) {
 		vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);

@@ -200,9 +200,10 @@ func _beam(at: Vector3) -> MeshInstance3D:
 	m.set_shader_parameter("strength", 0.035)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# a cylinder stands on Y; lay it along -Z (forward), tip at the lamp, tilted a little down
-	mi.basis = Basis(Vector3.RIGHT, -PI * 0.5 + 0.06)
-	mi.position = at + mi.basis * Vector3(0, -8.0, 0)
+	# a cylinder stands on Y with its narrow end (top) up. Tip it over so the narrow end sits at the
+	# lamp and the wide end points ahead (-Z), dipped a little towards the road.
+	mi.basis = Basis(Vector3.RIGHT, PI * 0.5 - 0.06)
+	mi.position = at - mi.basis * Vector3(0, 8.0, 0)   # centre is half a beam ahead of the lamp
 	return mi
 
 
