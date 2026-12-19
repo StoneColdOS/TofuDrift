@@ -1,6 +1,7 @@
 ## Things to hit, so the food has something to suffer from.
 ##   guardrail (right side) and retaining walls (left, where they stand) are solid: bounce off, jolt
-##   traffic cones at road works: knocked flying, light jolt
+##   traffic cones at road works, plus bins, crates and A-frame signs around town: knocked
+##   flying (heavier things fly less and slow you more), then they reset once you're gone
 ##   fallen rocks under the walls: solid, hard stop, big jolt
 ##   potholes: a sharp bump that spikes the food
 ## The car is arcade (no physics body), so collisions are simple checks against the car's
@@ -24,7 +25,13 @@ var car: Car
 var food: FoodBox
 var cam: ChaseCam
 
-var _cones: Array = []    # {node, pos, vel, spin, down}
+var _cones: Array = []    # props: {node, pos, home, vel, spin, down, hit, kind, rad, mass, away}
+## Knockable props: radius (m), mass (cone = light), and how far they lie down when they settle.
+const PROP := {"cone": [0.22, 0.3, 0.2], "sign": [0.35, 0.5, 0.12], "bin": [0.32, 0.8, 0.3], "crate": [0.38, 1.1, 0.38]}
+## Town props: [road, every n samples, cross (m beyond the lane edge), kinds to cycle]
+const PROP_RUNS := [["main", 9, 1.3, ["bin", "sign", "crate"]], ["cross_w", 11, 1.1, ["bin", "crate"]],
+	["cross_e", 11, 1.1, ["sign", "bin"]], ["lane", 10, 1.0, ["bin", "crate"]], ["back", 9, 1.0, ["crate", "bin", "sign"]],
+	["farm", 23, 0.8, ["crate"]], ["west", 26, 0.8, ["crate"]]]
 var _rocks: Array = []    # {pos (Vector3), r}
 var _holes: Array = []    # {pos, r, cool}
 var _rail_cool := 0.0
@@ -45,7 +52,54 @@ func build() -> void:
 			var cone := _cone_node(orange, white, black)
 			cone.position = Terrain.on(p, 0.02)
 			add_child(cone)
-			_cones.append({"node": cone, "pos": p, "vel": Vector3.ZERO, "spin": Vector3.ZERO, "down": false, "hit": false})
+			_add_prop("cone", cone, p)
+	var mats := {
+		"wood": Psx.mat(Color(0.55, 0.38, 0.22), world.TEX_GRAVEL, Vector2(0.6, 0.6), 0.9),
+		"bin": Psx.mat(Color(0.16, 0.32, 0.22), null, Vector2.ONE, 0.5),
+		"lid": Psx.mat(Color(0.1, 0.18, 0.13), null, Vector2.ONE, 0.5),
+		"white": white, "red": Psx.mat(Color(0.8, 0.12, 0.1), null, Vector2.ONE, 0.5), "black": black}
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 77
+	var avoid: Array[Vector3] = [Vector3(-55, 0, 0)]   # the tofu shop
+	for h in Delivery.HOUSES:
+		avoid.append(h[1])
+	for sp in world.SHOPS:
+		avoid.append(sp[1])
+	for run in PROP_RUNS:
+		if not world.roads.has(run[0]):
+			continue
+		var rd: Road = world.roads[run[0]]
+		var kinds: Array = run[3]
+		var k := 0
+		var i: int = int(run[1]) / 2 + 4
+		while i < rd.samples - 6:
+			var p0: Vector3 = rd.pts[i]
+			var near_junction := false
+			for j: Vector3 in world.junctions:
+				if Vector2(p0.x - j.x, p0.z - j.z).length() < 14.0:
+					near_junction = true
+			for q: Vector3 in avoid:   # keep the shop ring, doorsteps and shopfronts clear
+				if Vector2(p0.x - q.x, p0.z - q.z).length() < 11.0:
+					near_junction = true
+			if not near_junction:
+				var side := 1.0 if k % 2 == 0 else -1.0
+				var cross: float = (rd.width * 0.5 + float(run[2]) + prng.randf_range(-0.2, 0.3)) * side
+				var p: Vector3 = p0 + rd.right(i) * cross
+				var kind: String = kinds[k % kinds.size()]
+				var node := _prop_node(kind, mats)
+				node.position = Terrain.on(p, 0.02)
+				node.rotation.y = prng.randf_range(-PI, PI) if kind != "sign" else atan2(-rd.right(i).x, -rd.right(i).z)
+				add_child(node)
+				_add_prop(kind, node, p)
+				# crates come in little stacks of two now and then
+				if kind == "crate" and prng.randf() < 0.4:
+					var top := _prop_node("crate", mats)
+					top.position = Terrain.on(p, 0.78)
+					top.rotation.y = node.rotation.y + prng.randf_range(-0.4, 0.4)
+					add_child(top)
+					_add_prop("crate", top, p)
+				k += 1
+			i += int(run[1])
 	var rock_mat := Psx.mat(Color(0.55, 0.52, 0.48), world.TEX_CONCRETE, Vector2(0.5, 0.5), 1.0)
 	for spot in ROCK_SPOTS:
 		var rd: Road = world.roads[spot[0]]
@@ -82,6 +136,54 @@ func build() -> void:
 		hole.rotation.y = float(i)
 		add_child(hole)
 		_holes.append({"pos": p, "r": 0.75, "cool": 0.0})
+
+
+func _add_prop(kind: String, node: Node3D, p: Vector3) -> void:
+	var spec: Array = PROP[kind]
+	_cones.append({"node": node, "pos": node.position, "home": node.position, "rot": node.rotation,
+		"vel": Vector3.ZERO, "spin": Vector3.ZERO, "down": false, "hit": false, "kind": kind,
+		"rad": spec[0], "mass": spec[1], "away": 0.0})
+
+
+func _mesh(size: Vector3, at: Vector3, m: Material, cyl := false, top := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	if cyl:
+		var c := CylinderMesh.new()
+		c.top_radius = top if top > 0.0 else size.x
+		c.bottom_radius = size.x
+		c.height = size.y
+		c.radial_segments = 10
+		mi.mesh = c
+	else:
+		var b := BoxMesh.new()
+		b.size = size
+		mi.mesh = b
+	mi.material_override = m
+	mi.position = at
+	return mi
+
+
+func _prop_node(kind: String, m: Dictionary) -> Node3D:
+	var n := Node3D.new()
+	match kind:
+		"bin":   # a wheelie bin: tapered body, lid, two little wheels
+			n.add_child(_mesh(Vector3(0.27, 0.95, 0), Vector3(0, 0.5, 0), m.bin, true, 0.31))
+			n.add_child(_mesh(Vector3(0.66, 0.06, 0.66), Vector3(0, 1.0, 0.02), m.lid))
+			for x in [-0.2, 0.2]:
+				n.add_child(_mesh(Vector3(0.07, 0.05, 0), Vector3(x, 0.07, -0.26), m.black, true))
+		"crate":   # a wooden produce crate with darker slats
+			n.add_child(_mesh(Vector3(0.74, 0.74, 0.74), Vector3(0, 0.37, 0), m.wood))
+			for y in [0.18, 0.56]:
+				n.add_child(_mesh(Vector3(0.76, 0.07, 0.76), Vector3(0, y, 0), m.black))
+		"sign":   # an A-frame "slow" board: two white panels leaning together, red band
+			for s in [-1.0, 1.0]:
+				var panel := _mesh(Vector3(0.62, 0.95, 0.04), Vector3(0, 0.46, s * 0.17), m.white)
+				panel.rotation.x = s * 0.2
+				n.add_child(panel)
+				var band := _mesh(Vector3(0.64, 0.16, 0.045), Vector3(0, 0.62, s * 0.2), m.red)
+				band.rotation.x = s * 0.2
+				n.add_child(band)
+	return n
 
 
 func _cone_node(orange: Material, white: Material, black: Material) -> Node3D:
@@ -197,13 +299,22 @@ func _hit_cones() -> void:
 		if c["hit"]:
 			continue
 		var l := _local(c["pos"])
-		if absf(l.x) < CAR_HALF.x + 0.2 and absf(l.y) < CAR_HALF.y + 0.2:
+		var rad: float = c["rad"]
+		if absf(l.x) < CAR_HALF.x + rad and absf(l.y) < CAR_HALF.y + rad:
 			c["hit"] = true
+			var mass: float = c["mass"]
 			var v := Vector3(car.vel.x, 0, car.vel.y)
-			c["vel"] = v * randf_range(1.0, 1.3) + Vector3(randf_range(-3, 3), randf_range(3.5, 6.5), randf_range(-3, 3))
-			c["spin"] = Vector3(randf_range(-12, 12), randf_range(-6, 6), randf_range(-12, 12))
-			car.vel *= 0.96
-			_jolt(clampf(0.12 + v.length() / 120.0, 0.12, 0.4), 0.15)
+			var fling := 1.25 / sqrt(mass + 0.2)           # light cones fly, crates mostly tumble
+			var side := Vector3(c["pos"].x - car.position.x, 0, c["pos"].z - car.position.z).normalized()
+			c["vel"] = v * randf_range(0.8, 1.1) * fling + side * randf_range(1.0, 3.0) + Vector3(0, randf_range(2.5, 5.5) * fling, 0)
+			c["spin"] = Vector3(randf_range(-12, 12), randf_range(-6, 6), randf_range(-12, 12)) * fling
+			car.vel *= 1.0 - 0.035 * mass
+			for o in _cones:   # whatever was stacked on it comes down too
+				if not o["hit"] and Vector2(o["pos"].x - c["pos"].x, o["pos"].z - c["pos"].z).length() < 0.3:
+					o["hit"] = true
+					o["vel"] = c["vel"] * 0.6 + Vector3(0, 1.5, 0)
+					o["spin"] = c["spin"] * 0.7
+			_jolt(clampf((0.04 + v.length() / 160.0) * (0.4 + 0.6 * mass), 0.04, 0.3), 0.08 + 0.1 * mass)
 
 
 func _hit_rocks() -> void:
@@ -278,12 +389,24 @@ func _hit_boxes(dt: float) -> void:
 				_jolt(clampf(-vn / 15.0, 0.2, 1.0), clampf(-vn / 15.0, 0.2, 1.0))
 
 
-## Knocked cones fly, bounce and come to rest on their sides.
+## Knocked props fly, bounce and come to rest on their sides; once you're well away (out of
+## sight in the fog) they quietly stand back up where they were, so the town isn't wrecked for good.
 func _fly_cones(dt: float) -> void:
 	for c in _cones:
-		if not c["hit"] or c["down"]:
+		if not c["hit"]:
 			continue
 		var n: Node3D = c["node"]
+		if c["down"]:
+			var far := Vector2(car.position.x - c["home"].x, car.position.z - c["home"].z).length() > 70.0
+			c["away"] = c["away"] + dt if far else 0.0
+			if c["away"] > 8.0:
+				c["hit"] = false
+				c["down"] = false
+				c["away"] = 0.0
+				c["pos"] = c["home"]
+				n.position = c["home"]
+				n.rotation = c["rot"]
+			continue
 		c["vel"].y -= 9.8 * dt
 		c["pos"] += c["vel"] * dt
 		n.rotation += c["spin"] * dt
@@ -295,5 +418,5 @@ func _fly_cones(dt: float) -> void:
 			if c["vel"].length() < 1.0:
 				c["down"] = true
 				n.rotation = Vector3(PI * 0.5, n.rotation.y, 0)
-				c["pos"].y = gy + 0.2
+				c["pos"].y = gy + float(PROP[c["kind"]][2])
 		n.position = c["pos"]

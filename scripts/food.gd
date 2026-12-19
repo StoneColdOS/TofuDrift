@@ -11,14 +11,30 @@ const H := 146.0
 const STAGES := ["PERFECT", "FINE", "MESSY", "RUINED"]
 const STAGE_AT := [0.0, 0.2, 0.45, 0.75]
 const STAGE_COL := [Color(0.5, 1.0, 0.6), Color(0.95, 0.9, 0.45), Color(1.0, 0.6, 0.25), Color(1.0, 0.3, 0.3)]
-const SCENES := {"bento": preload("res://assets/food/bento.glb"), "ramen": preload("res://assets/food/ramen.glb")}
+const SCENES := {"bento": preload("res://assets/food/bento.glb"), "ramen": preload("res://assets/food/ramen.glb"),
+	"tofu": preload("res://assets/food/tofu.glb"), "takoyaki": preload("res://assets/food/takoyaki.glb"),
+	"gyoza": preload("res://assets/food/gyoza.glb"), "drinks": preload("res://assets/food/drinks.glb"),
+	"dessert": preload("res://assets/food/dessert.glb")}
+## Per order: inset camera (position, look-at, fov), the container's half size (cm, x across and z
+## along: anything past it has left the container), how far a piece may shift before it counts,
+## and how touchy it is (multiplies the damage from things moving).
+const KINDS := {
+	"bento":    {"cam": Vector3(0, 40, 21), "look": Vector3(0, 0.5, 0.8), "fov": 30.0, "half": Vector2(10, 7), "slack": 2.0, "touchy": 1.0},
+	"ramen":    {"cam": Vector3(0, 44, 21), "look": Vector3(0, 2.5, 0.8), "fov": 32.0, "half": Vector2(9.2, 9.2), "slack": 4.5, "touchy": 1.0},
+	"tofu":     {"cam": Vector3(0, 38, 20), "look": Vector3(0, 0.8, 0.8), "fov": 30.0, "half": Vector2(9, 6), "slack": 1.8, "touchy": 1.0},
+	"takoyaki": {"cam": Vector3(0, 36, 19), "look": Vector3(0, 0.6, 0.6), "fov": 30.0, "half": Vector2(8.5, 4.5), "slack": 2.6, "touchy": 0.8},
+	"gyoza":    {"cam": Vector3(0, 38, 20), "look": Vector3(0, 0.6, 0.8), "fov": 30.0, "half": Vector2(9.5, 5.5), "slack": 2.0, "touchy": 1.0},
+	"drinks":   {"cam": Vector3(0, 44, 27), "look": Vector3(0, 4.0, 0.5), "fov": 32.0, "half": Vector2(9, 4.75), "slack": 3.0, "touchy": 0.8},
+	"dessert":  {"cam": Vector3(0, 42, 23), "look": Vector3(0, 2.0, 0.8), "fov": 31.0, "half": Vector2(8.5, 7.5), "slack": 1.0, "touchy": 1.6},
+}
+const TEA := Color(0.55, 0.62, 0.3)
 
 ## Tuning. Car accelerations are m/s^2; the arcade car pulls far more g than a real one,
 ## so only part of it reaches the food.
 const G := 980.0                # cm/s^2
-const TILT := 0.24              # share of car acceleration felt by solid food
+const TILT := 0.2               # share of car acceleration felt by solid food
 const BROTH_TILT := 0.18        # share felt by the broth surface
-const JERK_SAFE := 160.0         # sudden snaps (m/s^3, smoothed) above this make food hop
+const JERK_SAFE := 200.0         # sudden snaps (m/s^3, smoothed) above this make food hop
 const SPILL_SAFE := 0.28
 const LEVEL_FULL := 5.6         # broth height in the bowl (cm)
 const LEVEL_MIN := 3.6
@@ -61,6 +77,8 @@ var _burst_done := false
 var _impact := 0.0              # damage from crashes, on top of what physically moved
 var _noodle_meshes: Array = []
 var _settle := 0.0              # seconds left before damage counts (food settling in its box)
+var _crumbled := 0              # tofu blocks broken up
+var _tipped := {}               # drinks: cup -> spilled already
 
 
 func _ready() -> void:
@@ -173,6 +191,8 @@ func new_order(what: String) -> void:
 	_noodle_meshes.clear()
 	_items.clear()
 	_home.clear()
+	_crumbled = 0
+	_tipped.clear()
 	_broth = null
 	_container = null
 	_settle = 0.8
@@ -200,7 +220,9 @@ func new_order(what: String) -> void:
 			b.continuous_cd = true
 			var aabb := m.get_aabb()
 			b.mass = clampf(aabb.size.x * aabb.size.y * aabb.size.z * 0.02, 0.05, 6.0)
-			_adopt(b, m, m.mesh.create_convex_shape(true, true), xf)
+			# simplifying a small hull can collapse it (the cake fell through the world): only big meshes
+			var many := m.mesh.get_faces().size() > 900
+			_adopt(b, m, m.mesh.create_convex_shape(true, many), xf)
 			_items.append(b)
 			_home[b] = xf.origin
 		elif n.begins_with("static_"):
@@ -216,11 +238,12 @@ func new_order(what: String) -> void:
 				_bowl_walls()
 			elif n == "static_box_0":
 				# the floor: a thick slab under the visible one so thin slices can't sink into it
+				var fb := xf * m.get_aabb()
 				var slab := BoxShape3D.new()
-				slab.size = Vector3(20.0, 4.0, 14.0)
+				slab.size = Vector3(fb.size.x, 4.0, fb.size.z)
 				cs.shape = slab
 				_container.add_child(cs)
-				cs.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 0.5 - 2.0, 0))
+				cs.global_transform = Transform3D(Basis.IDENTITY, Vector3(fb.get_center().x, fb.end.y - 2.0, fb.get_center().z))
 			else:
 				cs.shape = m.mesh.create_convex_shape(true, true)
 				_container.add_child(cs)
@@ -238,16 +261,17 @@ func new_order(what: String) -> void:
 		_broth.add_child(noodles)
 		noodles.transform = Transform3D(Basis.IDENTITY, Vector3(0, -LEVEL_FULL, 0))   # strands are modelled in bowl space
 	# a bit of room around the container so spills and flung pieces stay in the picture
-	_cam_home = Vector3(0, 40, 21) if kind == "bento" else Vector3(0, 44, 21)
-	_cam.fov = 30.0 if kind == "bento" else 32.0
+	var spec: Dictionary = KINDS[kind]
+	_cam_home = spec.cam
+	_cam.fov = spec.fov
 	_cam.position = _cam_home
-	_cam.look_at(Vector3(0, 2.5 if kind == "ramen" else 0.5, 0.8))
+	_cam.look_at(spec.look)
 	_splash.clear()
 	_puffs.clear()
 	_pools.clear()
 	if kind == "ramen":
 		_make_steam()
-	_label.text = ("BENTO" if kind == "bento" else "RAMEN") + "  " + STAGES[0]
+	_label.text = kind.to_upper() + "  " + STAGES[0]
 	_label.add_theme_color_override("font_color", STAGE_COL[0])
 
 
@@ -346,6 +370,8 @@ func _hop(k: float, power := 1.0) -> void:
 	_tilt_v += Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * k * 2.0
 	if kind == "bento" and k > 0.25 and _grains < 70:
 		_rice_grains(int(k * 8.0))
+	if kind == "tofu" and k > 0.4:
+		_crumble()
 
 
 ## Broth: a tilting surface on a spring. Past spill_tilt it slops over the rim and the level drops.
@@ -368,7 +394,7 @@ func _slosh(dt: float) -> void:
 		_level = maxf(LEVEL_MIN, _level - over * 0.6 * rate * dt * 10.0)
 
 
-func _spill_drop(dir: Vector3, power := 1.0) -> void:
+func _spill_drop(dir: Vector3, power := 1.0, col := Color(0.8, 0.66, 0.48), from := Vector3.INF) -> void:
 	if _drops.size() > (90 if _burst_done else 40) or dir == Vector3.ZERO:
 		return
 	var b := RigidBody3D.new()
@@ -379,7 +405,7 @@ func _spill_drop(dir: Vector3, power := 1.0) -> void:
 	sm.radial_segments = 6
 	sm.rings = 3
 	mi.mesh = sm
-	mi.material_override = Psx.mat(Color(0.8, 0.66, 0.48), null, Vector2.ONE, 0.15)
+	mi.material_override = Psx.mat(col, null, Vector2.ONE, 0.15)
 	b.add_child(mi)
 	var cs := CollisionShape3D.new()
 	var sh := SphereShape3D.new()
@@ -390,7 +416,7 @@ func _spill_drop(dir: Vector3, power := 1.0) -> void:
 	_root.add_child(b)
 	var a := atan2(dir.z, dir.x) + _rng.randf_range(-0.5, 0.5)
 	var out := Vector3(cos(a), 0, sin(a))
-	b.global_position = out * 9.0 + Vector3(0, 7.4, 0)
+	b.global_position = out * 9.0 + Vector3(0, 7.4, 0) if from == Vector3.INF else from + out * 1.5
 	b.linear_velocity = (out * _rng.randf_range(8, 20) + Vector3.UP * _rng.randf_range(5, 15)) * power
 	_drops.append(b)
 
@@ -612,7 +638,10 @@ func _burst() -> void:
 		for i in 40:
 			_spill_drop(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(1.0, 2.2))
 		_noodle_bits(10)
-	else:
+	elif kind == "drinks":
+		for i in 30:
+			_spill_drop(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(1.0, 2.0), TEA)
+	elif kind == "bento":
 		_rice_grains(45)
 	burst.emit(kind)
 
@@ -696,15 +725,20 @@ func _measure() -> void:
 	for b in _items:
 		var p := b.global_position
 		var d := Vector2(p.x - _home[b].x, p.z - _home[b].z).length()
-		var slack := 2.0 if kind == "bento" else 4.5
-		moved += clampf((d - slack) / 5.0, 0.0, 1.0)
-		var outside := (absf(p.x) > 10.0 or absf(p.z) > 7.0) if kind == "bento" else Vector2(p.x, p.z).length() > 9.2
+		var spec: Dictionary = KINDS[kind]
+		var half: Vector2 = spec.half
+		moved += clampf((d - float(spec.slack)) / 5.0, 0.0, 1.0) * float(spec.touchy)
+		var outside := Vector2(p.x, p.z).length() > half.x if kind == "ramen" else (absf(p.x) > half.x or absf(p.z) > half.y)
 		if outside:
 			out += 1
 	var n := maxf(float(_items.size()), 1.0)
 	var d := moved / n * 0.7 + float(out) / n * 1.6 + float(_grains) / 70.0 * 0.25 + _impact
 	if kind == "ramen":
 		d += (LEVEL_FULL - _level) / (LEVEL_FULL - LEVEL_MIN) * 0.5
+	if kind == "tofu":
+		d += _crumbled * 0.12
+	if kind == "drinks":
+		d += _tip_cups()
 	damage = clampf(maxf(damage, d), 0.0, 1.0)
 	var s := 0
 	for i in STAGE_AT.size():
@@ -712,9 +746,66 @@ func _measure() -> void:
 			s = i
 	if s != stage:
 		stage = s
-		_label.text = ("BENTO" if kind == "bento" else "RAMEN") + "  " + STAGES[s]
+		_label.text = kind.to_upper() + "  " + STAGES[s]
 		_label.add_theme_color_override("font_color", STAGE_COL[s])
 		_shake = maxf(_shake, 0.6)
 		stage_changed.emit(s)
 		if s == 3 and not _burst_done:
 			_burst()
+
+
+## Tofu: a hard knock breaks one silken block into four rough chunks.
+func _crumble() -> void:
+	for b in _items:
+		var nm := String(b.get_child(0).name)
+		if not nm.begins_with("item_tofu") or b.has_meta("chunk"):
+			continue
+		var mi := b.get_child(0) as MeshInstance3D
+		var mat := mi.get_active_material(0)
+		var at := b.global_position
+		var v := b.linear_velocity
+		_items.erase(b)
+		_home.erase(b)
+		b.queue_free()
+		for k in 4:
+			var c := RigidBody3D.new()
+			c.set_meta("chunk", true)
+			var cm := MeshInstance3D.new()
+			cm.name = "item_tofu_chunk"
+			var bx := BoxMesh.new()
+			bx.size = Vector3(_rng.randf_range(1.8, 2.4), _rng.randf_range(1.6, 2.6), _rng.randf_range(1.8, 2.4))
+			cm.mesh = bx
+			cm.material_override = mat
+			c.add_child(cm)
+			var cs := CollisionShape3D.new()
+			var sh := BoxShape3D.new()
+			sh.size = bx.size
+			cs.shape = sh
+			c.add_child(cs)
+			c.mass = 0.3
+			_root.add_child(c)
+			c.global_position = at + Vector3((k % 2) * 2.2 - 1.1, 0.6, (k / 2) * 2.2 - 1.1)
+			c.rotation = Vector3(_rng.randf(), _rng.randf(), _rng.randf()) * 0.6
+			c.linear_velocity = v + Vector3(_rng.randf_range(-8, 8), _rng.randf_range(4, 10), _rng.randf_range(-8, 8))
+			_items.append(c)
+			_home[c] = at
+		_crumbled += 1
+		return
+
+
+## Drinks: a cup leaning past ~55 deg slops tea out of the lid; tipped over is most of the damage.
+func _tip_cups() -> float:
+	var d := 0.0
+	for b in _items:
+		if not String(b.get_child(0).name).begins_with("item_cup"):
+			continue
+		var up := b.global_transform.basis.y
+		if up.y < 0.55:
+			d += 0.35
+			if not _tipped.has(b):
+				_tipped[b] = true
+				_shake = maxf(_shake, 0.7)
+				var top := b.global_position + up * 5.5
+				for i in 10:
+					_spill_drop(Vector3(up.x, 0, up.z).normalized() if Vector2(up.x, up.z).length() > 0.05 else Vector3.RIGHT, 0.8, TEA, top)
+	return d

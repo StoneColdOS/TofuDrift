@@ -1,6 +1,6 @@
 """Build the two delivery orders as small, textured 3D models for the in-car food inset.
 
-python3 tools/build_food.py  -> assets/food/bento.glb, assets/food/ramen.glb
+python3 tools/build_food.py  -> assets/food/{bento,ramen,tofu,takoyaki,gyoza,drinks,dessert}.glb
 
 Units are centimetres (Blender Z up, +Y = car forward). Naming convention the game reads:
   static_*  : container (box / bowl), gets a trimesh collider
@@ -625,6 +625,208 @@ def build_ramen():
     export("ramen")
 
 
-build_bento()
-_mats.clear()
-build_ramen()
+# ---------------------------------------------------------------- shared tray
+
+def tray(w, d, wall_h, thick, mat_out, mat_in, pockets=()):
+    """Open box: static_box_0 is the floor (the game puts a thick slab under it), then 4 walls and
+    any extra divider walls given as ((sx, sy, sz), (cx, cy, cz))."""
+    parts = [((w, d, thick), (0, 0, thick / 2)),
+             ((w, thick, wall_h), (0, d / 2 - thick / 2, wall_h / 2)), ((w, thick, wall_h), (0, -d / 2 + thick / 2, wall_h / 2)),
+             ((thick, d, wall_h), (w / 2 - thick / 2, 0, wall_h / 2)), ((thick, d, wall_h), (-w / 2 + thick / 2, 0, wall_h / 2))]
+    parts += list(pockets)
+    for k, (sz, c) in enumerate(parts):
+        bm = bmesh.new()
+        cube(bm, sz)
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            wc = f.calc_center_median() + Vector(c)
+            outer = abs(wc.x) > w / 2 - thick * 0.6 or abs(wc.y) > d / 2 - thick * 0.6 or f.normal.z < -0.6
+            f.material_index = 0 if outer else 1
+            for l in f.loops:
+                q = l.vert.co + Vector(c)
+                l[uv].uv = (q.x * 0.08, (q.y + q.z) * 0.08)
+        obj_from_bm(f"static_box_{k}", bm, [mat_out, mat_in], loc=c)
+
+
+def tex_noise_col(name, a, b, cells, seed, size=64):
+    return save(name, mix(a, b, noise(size, size, cells, seed)))
+
+
+# ---------------------------------------------------------------- tofu: silky blocks in a cedar tray
+
+def build_tofu():
+    clear_scene()
+    cedar = material("cedar", tex_noise_col("cedar", (176, 122, 72), (128, 82, 44), 10, 40), 0.7)
+    cedar_in = material("cedar_in", tex_noise_col("cedar_in", (204, 160, 108), (170, 122, 76), 8, 41), 0.7)
+    tray(18, 12, 3.0, 0.5, cedar, cedar_in)
+    silk = material("silken", tex_noise_col("silken", (246, 242, 226), (226, 220, 198), 6, 42), 0.35)
+    for k in range(6):
+        bm = bmesh.new()
+        cube(bm, (4.8, 4.8, 3.0))
+        bevel_all(bm, 0.2, 1)
+        uv_map(bm, top_scale=0.2, side_scale=0.2, top_mat=0, side_mat=0)
+        x = -5.4 + (k % 3) * 5.4
+        y = -2.6 + (k // 3) * 5.2
+        obj_from_bm(f"item_tofu_{k}", bm, [silk], loc=(x, y, 0.5 + 1.55), rot=(0, 0, R.uniform(-0.05, 0.05)))
+    export("tofu")
+
+
+# ---------------------------------------------------------------- takoyaki: balls that roll
+
+def build_takoyaki():
+    clear_scene()
+    paper = material("boat", tex_noise_col("boat", (228, 214, 180), (200, 184, 146), 5, 50), 0.8)
+    paper_in = material("boat_in", tex_noise_col("boat_in", (240, 230, 204), (214, 200, 168), 5, 51), 0.8)
+    tray(17, 9, 1.6, 0.4, paper, paper_in)
+    s = 64
+    y, x = np.mgrid[0:s, 0:s] / (s - 1)
+    n = noise(s, s, 12, 52)
+    a = mix((214, 150, 70), (160, 92, 36), n)                          # golden batter
+    top = y < 0.45
+    a[top] = mix((92, 46, 22), (60, 28, 12), n)[top]                   # sauce on top
+    zig = top & (np.abs(np.sin(x * 26) * 0.12 + 0.22 - y) < 0.035)     # mayo zigzag
+    a[zig] = (246, 240, 220)
+    nori_spk = top & (noise(s, s, 40, 53) > 0.78)
+    a[nori_spk] = (40, 70, 30)
+    ball = material("takoyaki", save("takoyaki", a), 0.4)
+    for k in range(8):
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1.3)
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            for l in f.loops:
+                c = l.vert.co
+                l[uv].uv = (math.atan2(c.y, c.x) / math.tau + 0.5, 0.5 - c.z / 2.6)
+        obj_from_bm(f"item_ball_{k}", bm, [ball], loc=(-5.6 + (k % 4) * 3.7, -1.9 + (k // 4) * 3.8, 0.4 + 1.32))
+    flake = material("katsuobushi", tex_noise_col("katsuobushi", (214, 158, 120), (168, 108, 74), 6, 54), 0.8)
+    for k in range(6):
+        bm = bmesh.new()
+        cube(bm, (R.uniform(0.9, 1.4), R.uniform(0.7, 1.1), 0.08))
+        uv_map(bm, top_scale=0.6, side_scale=0.6, top_mat=0, side_mat=0)
+        obj_from_bm(f"item_flake_{k}", bm, [flake], loc=(R.uniform(-5, 5), R.uniform(-2, 2), 3.2 + k * 0.1),
+                    rot=(R.uniform(-0.3, 0.3), R.uniform(-0.3, 0.3), R.uniform(0, 3)))
+    export("takoyaki")
+
+
+# ---------------------------------------------------------------- gyoza: a neat row and a soy dish
+
+def build_gyoza():
+    clear_scene()
+    plast = material("gyoza_tray", tex_flat("gyoza_tray", (24, 24, 26)), 0.3)
+    plast_in = material("gyoza_tray_in", tex_flat("gyoza_tray_in", (40, 38, 40)), 0.3)
+    tray(19, 11, 2.2, 0.4, plast, plast_in)
+    dough = material("dough", tex_noise_col("dough", (238, 228, 200), (214, 200, 168), 6, 60), 0.5)
+    sear = material("gyoza_sear", tex_noise_col("gyoza_sear", (196, 128, 52), (138, 78, 26), 8, 61), 0.5)
+    for k in range(6):
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=8, radius=1.0)
+        bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), plane_co=(0, 0, -0.35),
+                               plane_no=(0, 0, -1), clear_inner=True)
+        bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary])
+        for v in bm.verts:
+            v.co.x *= 1.25
+            v.co.y *= 2.4
+            v.co.z *= 1.0
+            if v.co.z > 0.4:   # pleats along the crimped top edge
+                v.co.z += 0.12 * math.sin(v.co.y * 7.0)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        for f in bm.faces:
+            f.material_index = 1 if f.normal.z < -0.6 else 0
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            for l in f.loops:
+                l[uv].uv = (l.vert.co.x * 0.3 + 0.5, l.vert.co.y * 0.2 + 0.5)
+        obj_from_bm(f"item_gyoza_{k}", bm, [dough, sear], loc=(-6.6 + k * 2.65, 1.3, 0.4 + 0.36), rot=(0, 0.25, 0))
+    dish = material("soy_dish", tex_flat("soy_dish", (236, 232, 226)), 0.2)
+    soy = material("soy", tex_flat("soy", (46, 20, 10)), 0.1)
+    bm = bmesh.new()
+    cyl(bm, 1.9, 0.9, 16, center=(0, 0, 0))
+    for f in bm.faces:
+        f.material_index = 1 if f.normal.z > 0.6 else 0
+    uv = bm.loops.layers.uv.verify()
+    for f in bm.faces:
+        for l in f.loops:
+            l[uv].uv = (0.5, 0.5)
+    obj_from_bm("item_soy_dish", bm, [dish, soy], loc=(5.6, -3.0, 0.4 + 0.46))
+    export("gyoza")
+
+
+# ---------------------------------------------------------------- drinks: two tall teas in a carrier
+
+def build_drinks():
+    clear_scene()
+    card = material("carrier", tex_noise_col("carrier", (150, 118, 82), (122, 92, 60), 8, 70), 0.9)
+    card_in = material("carrier_in", tex_noise_col("carrier_in", (168, 134, 96), (140, 108, 72), 8, 71), 0.9)
+    tray(18, 9.5, 2.4, 0.45, card, card_in, pockets=[((0.45, 9.5, 2.4), (0, 0, 1.2))])
+    for k, (col, col2) in enumerate((((94, 142, 64), (70, 110, 44)), ((150, 84, 40), (116, 60, 26)))):
+        side = material(f"cup_{k}", tex_noise_col(f"cup_{k}", (236, 234, 228), (216, 212, 204), 4, 72 + k), 0.4)
+        band = material(f"cup_band_{k}", tex_flat(f"cup_band_{k}", col), 0.4)
+        lid = material(f"lid_{k}", tex_flat(f"lid_{k}", (246, 246, 246)), 0.3)
+        bm = bmesh.new()
+        cyl(bm, 2.4, 10.5, 16, center=(0, 0, 0), r2=3.0)          # tapered cup, wider at the top
+        cyl(bm, 3.25, 0.8, 16, center=(0, 0, 5.6))                  # snap-on lid
+        cyl(bm, 0.35, 1.2, 8, center=(1.4, 0, 6.4))                 # sip spout / straw stub
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            z = f.calc_center_median().z
+            f.material_index = 2 if z > 5.1 else (1 if -1.2 < z < 2.2 else 0)
+            for l in f.loops:
+                l[uv].uv = (math.atan2(l.vert.co.y, l.vert.co.x) / math.tau + 0.5, l.vert.co.z * 0.05 + 0.5)
+        obj_from_bm(f"item_cup_{k}", bm, [side, band, lid], loc=(-4.4 + k * 8.8, 0, 0.45 + 5.25))
+    export("drinks")
+
+
+# ---------------------------------------------------------------- dessert: strawberry shortcake
+
+def build_dessert():
+    clear_scene()
+    box = material("cake_box", tex_flat("cake_box", (246, 244, 240)), 0.6)
+    box_in = material("cake_box_in", tex_noise_col("cake_box_in", (236, 232, 226), (220, 214, 206), 4, 80), 0.6)
+    tray(17, 15, 2.2, 0.4, box, box_in)
+    s = 64
+    y, x = np.mgrid[0:s, 0:s] / (s - 1)
+    side = np.ones((s, s, 3), np.float32) * np.array((246, 228, 178), np.float32)   # sponge
+    side[(y > 0.42) & (y < 0.55)] = (250, 248, 240)                                # cream layer
+    side[(y > 0.45) & (y < 0.52) & (np.sin(x * 40) > 0.3)] = (214, 52, 64)         # berry slices
+    side[y < 0.12] = (252, 250, 244)                                               # frosting rim
+    cake_side = material("cake_side", save("cake_side", side), 0.6)
+    cream = material("cream", tex_noise_col("cream", (252, 250, 244), (236, 232, 222), 5, 81), 0.5)
+    bm = bmesh.new()
+    cyl(bm, 5.6, 4.6, 24)
+    uv_map(bm, top_scale=0.1, side_scale=0.11, top_mat=0, side_mat=1)
+    obj_from_bm("item_cake", bm, [cream, cake_side], loc=(0, 0, 0.4 + 2.3))
+    berry = material("strawberry", tex_noise_col("strawberry", (214, 30, 46), (160, 14, 30), 10, 82), 0.3)
+    leaf = material("berry_leaf", tex_flat("berry_leaf", (60, 140, 50)), 0.5)
+    top_z = 0.4 + 4.6
+    for k in range(6):
+        a = k / 6 * math.tau
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=0.75, radius2=0.1, depth=1.5,
+                              matrix=Matrix.Translation((0, 0, 0.75)))
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.55, radius2=0.55, depth=0.12,
+                              matrix=Matrix.Translation((0, 0, 0.0)))
+        for f in bm.faces:
+            f.material_index = 1 if f.calc_center_median().z < 0.1 else 0
+        uv_map(bm, top_scale=0.5, side_scale=0.5, top_mat=0, side_mat=0)
+        for f in bm.faces:
+            f.material_index = 1 if f.calc_center_median().z < 0.1 else 0
+        obj_from_bm(f"item_berry_{k}", bm, [berry, leaf], loc=(math.cos(a) * 3.8, math.sin(a) * 3.8, top_z + 0.1))
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=7, radius1=0.7, radius2=0.05, depth=1.0,
+                              matrix=Matrix.Translation((0, 0, 0.5)))
+        for v in bm.verts:
+            v.co.x *= 1.0 + 0.15 * math.sin(math.atan2(v.co.y, v.co.x) * 7)
+        uv_map(bm, top_scale=0.6, side_scale=0.6, top_mat=0, side_mat=0)
+        a2 = a + math.tau / 12
+        obj_from_bm(f"item_cream_{k}", bm, [cream], loc=(math.cos(a2) * 3.8, math.sin(a2) * 3.8, top_z + 0.05))
+    export("dessert")
+
+
+import sys
+ONLY = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+for name, fn in (("bento", build_bento), ("ramen", build_ramen), ("tofu", build_tofu), ("takoyaki", build_takoyaki),
+                 ("gyoza", build_gyoza), ("drinks", build_drinks), ("dessert", build_dessert)):
+    if ONLY and name not in ONLY:
+        continue
+    _mats.clear()
+    fn()

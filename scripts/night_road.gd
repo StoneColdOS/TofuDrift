@@ -21,6 +21,9 @@ const J := {
 	"x_w": Vector3(-30, 0, 0), "x_e": Vector3(45, 0, 0),
 	"sw": Vector3(-30, 0, 70), "se": Vector3(45, 0, 78),
 	"pass_top": Vector3(-60, 0, -750), "river_top": Vector3(90, 0, -770),
+	# the old dead ends, now joined up: both town streets meet north of town, and the farm track
+	# swings round to come back into the village from the west
+	"nw": Vector3(-30, 0, -60), "ne": Vector3(45, 0, -45), "farm_end": Vector3(-260, 0, 228),
 }
 
 var roads := {}                     # name -> Road
@@ -98,8 +101,8 @@ func _layout() -> void:
 	var village := {"width": 8.0, "shoulder": 1.6, "lamp_side": 2.0, "lamp_every": 11, "chevrons": false}
 	_road("main", [J.main_w, Vector3(-60, 0, 2), J.x_w, Vector3(5, 0, -3), J.x_e, Vector3(80, 0, 2), J.main_e], village)
 	var street := {"width": 7.0, "shoulder": 1.4, "surface": "asphalt", "lamp_side": -1.0, "lamp_every": 12, "chevrons": false}
-	_road("cross_w", [Vector3(-30, 0, -60), Vector3(-32, 0, -25), J.x_w, Vector3(-28, 0, 35), J.sw], street)
-	_road("cross_e", [Vector3(45, 0, -45), J.x_e, Vector3(47, 0, 40), J.se], street)
+	_road("cross_w", [J.nw, Vector3(-32, 0, -25), J.x_w, Vector3(-28, 0, 35), J.sw], street)
+	_road("cross_e", [J.ne, J.x_e, Vector3(47, 0, 40), J.se], street)
 	_road("lane", [J.sw, Vector3(5, 0, 88), J.se], street)
 	_road("pass", [J.main_w, Vector3(-150, 0, -40), Vector3(-180, 0, -110), Vector3(-130, 0, -170),
 		Vector3(-170, 0, -240), Vector3(-240, 0, -300), Vector3(-200, 0, -380), Vector3(-130, 0, -420),
@@ -119,7 +122,13 @@ func _layout() -> void:
 	# the farm track wriggles between the fields
 	_road("farm", [J.sw, Vector3(-55, 0, 140), Vector3(-92, 0, 150), Vector3(-86, 0, 185),
 		Vector3(-120, 0, 210), Vector3(-150, 0, 248), Vector3(-190, 0, 240), Vector3(-218, 0, 212),
-		Vector3(-260, 0, 228)],
+		J.farm_end],
+		{"width": 6.5, "shoulder": 0.0, "surface": "gravel", "lamp_side": 0.0, "chevrons": false})
+	# back street: from the top of cross_w round behind the town to the top of cross_e
+	_road("back", [J.nw, Vector3(-24, 0, -84), Vector3(4, 0, -94), Vector3(34, 0, -78), J.ne], street)
+	# west lane: the end of the farm track sweeps north through the fields back to the village
+	_road("west", [J.farm_end, Vector3(-292, 0, 188), Vector3(-288, 0, 128), Vector3(-252, 0, 80),
+		Vector3(-204, 0, 46), Vector3(-152, 0, 18), J.main_w],
 		{"width": 6.5, "shoulder": 0.0, "surface": "gravel", "lamp_side": 0.0, "chevrons": false})
 	_crests()
 	Terrain.build_masks(roads.values(), roads.river, RIVER_NEAR + roads.river.width * 0.5, RIVER_FAR + roads.river.width * 0.5)
@@ -308,6 +317,10 @@ func _on_food_stage(stage: int) -> void:
 		2:
 			if _food.kind == "ramen":
 				_say_once("food2r", "general", "Courier. Is that soup on my upholstery?")
+			elif _food.kind == "drinks":
+				_say_once("food2d", "general", "Courier. The floor is sticky. Why is the floor sticky?")
+			elif _food.kind == "dessert":
+				_say_once("food2c", "captain", "That cake is leaning. Cakes don't lean.")
 			else:
 				_say_once("food2b", "general", "Courier. That box is rattling. Ease up.")
 
@@ -318,6 +331,10 @@ func _on_food_burst(kind: String) -> void:
 	_cam.shake(0.7)
 	if kind == "ramen":
 		_codec.interrupt("general", "...Courier. Was that the RAMEN?")
+	elif kind == "dessert":
+		_codec.interrupt("general", "...Somebody's birthday is ruined. You know that, right?")
+	elif kind == "drinks":
+		_codec.interrupt("captain", "Tea everywhere. Very calming. For the seats.")
 	else:
 		_codec.interrupt("captain", "That's not dinner anymore. That's modern art.")
 
@@ -357,11 +374,11 @@ func _autopilot() -> void:
 	var want_heading := want_travel + drift_angle + 1.5 * wrapf(want_travel - travel, -PI, PI)
 	var yaw_cmd := 3.2 * wrapf(want_heading - car.heading, -PI, PI) - 0.25 * car.yaw_rate
 	var sf := maxf(clampf(absf(car.speed) / 10.0, 0.0, 1.0), 0.25)
-	var total := yaw_cmd / sf
-	var steer := clampf(total / car.steer_rate, -1.0, 1.0)
-	var drift := clampf((total - steer * car.steer_rate) / car.drift_rate, -1.0, 1.0)
+	var total := (yaw_cmd - car.align_yaw) / sf   # the car lines itself up a bit; ask for the rest
+	var steer := clampf(total / car.steer_gain, -1.0, 1.0)
+	var drift := clampf((total - steer * car.steer_gain) / car.drift_rate, -1.0, 1.0)
 	if drift_angle != 0.0:
-		drift = clampf(drift + signf(drift_angle) * 0.45, -1.0, 1.0)   # keep the tail loose
+		drift = clampf(drift + signf(drift_angle) * 0.25, -1.0, 1.0)   # keep the tail loose (softer tyres slide plenty)
 	var target_speed := lerpf(28.0, 14.0, clampf(absf(bend) / 0.8, 0.0, 1.0))
 	var ahead := (_delivery.target - car.position).dot(Vector3(demo_tan[best].x, 0, demo_tan[best].z)) if _delivery else -1.0
 	if _delivery and not wild and tgt_d < 70.0 and ahead > -2.0 and absf(tgt_cross) < 7.0:

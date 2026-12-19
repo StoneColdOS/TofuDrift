@@ -29,7 +29,8 @@ const APRON := 3.0          # forecourt between road edge and house front
 const ZONE_R := 4.2         # stop inside this radius (generous: it's a handoff, not parking)...
 const STOP_SPEED := 2.0     # ...below this speed (m/s)...
 const HOLD := 0.7           # ...for this long
-const BASE_TIP := {"bento": 500, "ramen": 600}
+## Touchier orders tip better: the cake and the teas pay the most.
+const BASE_TIP := {"bento": 500, "ramen": 600, "tofu": 450, "takoyaki": 550, "gyoza": 500, "drinks": 650, "dessert": 800}
 const COND_MULT := [1.0, 0.75, 0.4, 0.0]
 const REACTIONS := [
 	["Still warm! You're a lifesaver.", "Perfect. Same time tomorrow?", "...You drive like a ghost. Thanks."],
@@ -53,7 +54,7 @@ var delivered := 0
 var _shop_zone := Vector3.ZERO
 var _houses: Array = []         # {zone, i, name}
 var _house_idx := -1
-var _kinds := ["ramen", "bento"]
+var _kinds := ["ramen", "bento", "takoyaki", "tofu", "drinks", "gyoza", "dessert"]
 var _orders := 0
 var _hold := 0.0
 var _t := 0.0                   # time on this delivery
@@ -149,12 +150,15 @@ func _go_pickup() -> void:
 
 ## Start already carrying (demo captures with --food=...).
 func start_carrying(kind: String) -> void:
-	_kinds = [kind, "bento" if kind == "ramen" else "ramen"]
+	_kinds = [kind]
+	for k in FoodBox.SCENES:
+		if k != kind:
+			_kinds.append(k)
 	_pick_up()
 
 
 func _pick_up() -> void:
-	var kind: String = _kinds[_orders % _kinds.size()]
+	var kind: String = _kinds[_orders % _kinds.size()] if _orders < _kinds.size() else _kinds[randi() % _kinds.size()]
 	_orders += 1
 	food.new_order(kind)
 	food.visible = true
@@ -170,7 +174,9 @@ func _pick_up() -> void:
 	_set_target(h["zone"], where, Color(0.4, 0.85, 1.0))
 	_t = 0.0
 	_par = target_distance() * 1.8 / 14.0 + 20.0   # open map roads wind a lot: ~1.8x the straight line
-	codec.interrupt("general", "Order up. %s for %s. Don't keep them waiting." % [kind.capitalize(), where])
+	var what: String = {"drinks": "Two teas", "dessert": "A strawberry cake", "tofu": "Silken tofu"}.get(kind, kind.capitalize())
+	var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it."}.get(kind, "")
+	codec.interrupt("general", "Order up. %s for %s.%s Don't keep them waiting." % [what, where, warn])
 
 
 func _deliver() -> void:

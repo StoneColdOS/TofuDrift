@@ -54,6 +54,12 @@ var ai_drift := 0.0
 
 var _spawn := Transform3D.IDENTITY
 var _auto := 0.0                       # how far into an automatic drift we are (0..1)
+## Weight transfer, -1..1: + = load on the nose (braking), - = load on the tail (throttle).
+## It decides which end grips: a loaded nose bites into corners, a light tail lets go.
+var load_shift := 0.0
+var slide_angle := 0.0                 # body angle to the direction of travel (rad)
+var steer_gain := 1.0                  # what full steering asks for right now (rad/s), for the autopilot
+var align_yaw := 0.0                   # the car's own urge to line up with its travel (rad/s)
 var _visual: Node3D
 var throttle_in := 0.0                 # what the driver's foot is doing (for exhaust effects)
 var brake_in := 0.0
@@ -308,14 +314,47 @@ func _physics_process(dt: float) -> void:
 	f = clampf(f, -reverse_max, max_speed)
 
 	drift_amount = lerpf(drift_amount, absf(drift), 1.0 - exp(-5.0 * dt))
+	# --- weight: the nose dips under braking, the tail squats under power (springy, ~0.25 s)
+	var want_load := clampf(brake * (1.0 if f > 2.0 else 0.0) * 0.9 - throttle * 0.6, -1.0, 1.0)
+	load_shift = lerpf(load_shift, want_load, 1.0 - exp(-7.0 * dt))
+	slide_angle = atan2(l, maxf(absf(f), 2.0))
 	if not flying:   # no tyres on the road, no grip
-		l = move_toward(l, 0.0, lerpf(grip, drift_grip, drift_amount) * dt)
+		# Progressive tyres: full bite at small angles, softening as you get sideways (so a slide
+		# carries and is easy to hold), firming up again near 55 deg so it never spins round.
+		var a := absf(slide_angle)
+		var tyre := 1.0 - 0.5 * smoothstep(0.1, 0.55, a) + 2.0 * smoothstep(0.7, 1.0, a)
+		var g := lerpf(grip, drift_grip, drift_amount) * tyre
+		g *= 1.0 - 0.3 * clampf(load_shift, 0.0, 1.0)   # light tail under braking slides more freely
+		if drift_amount > 0.25:
+			g *= 1.0 - 0.35 * throttle * drift_amount     # power holds the slide (wheelspin)
+		var l0 := l
+		l = move_toward(l, 0.0, g * dt)
+		# momentum carries through: part of the sideways speed the tyres scrub off comes back as
+		# forward speed, so a drift flows through the corner instead of bogging down
+		if f > 1.0:
+			f = minf(f + absf(l0 - l) * 0.55, max_speed)
 
 	var speed_factor := clampf(absf(f) / 10.0, 0.0, 1.0) * (1.0 if f >= 0.0 else -1.0)
-	var target_yaw := (steer * steer_rate + drift * drift_rate) * speed_factor
+	# steering calms down at high speed (stable on the straights), and bites harder with weight
+	# on the nose: brake into a bend and the car tucks in (trail braking)
+	var steer_k := steer_rate * (1.0 - 0.12 * clampf((absf(f) - 30.0) / 12.0, 0.0, 1.0))
+	steer_k *= 1.0 + 0.4 * clampf(load_shift, 0.0, 1.0)
+	# the slide stops winding up past ~40 deg: the drift settles at a held angle instead of spinning
+	var over := smoothstep(0.45, 0.72, absf(slide_angle))
+	var over_d := over if signf(drift) == signf(-slide_angle) else 0.0
+	var over_s := over * 0.8 if signf(steer) == signf(-slide_angle) else 0.0   # steering into it can't spin you either
+	steer_gain = steer_k
+	var target_yaw := (steer * steer_k * (1.0 - over_s) + drift * drift_rate * (1.0 - over_d)) * speed_factor
+	# a car that's sliding wants to line back up with where it's going; the more grip, the more
+	# it does - this is what makes the catch feel smooth instead of snapping straight
+	align_yaw = 0.0
+	if not flying and absf(f) > 3.0:
+		align_yaw = -slide_angle * (1.6 * (1.0 - 0.75 * drift_amount) * (1.0 - absf(steer) * 0.5) + 4.0 * smoothstep(0.6, 0.9, absf(slide_angle)))
+		target_yaw += align_yaw
 	if flying:
 		target_yaw *= 0.3   # a little air control
-	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-6.0 * dt))
+	# yaw has inertia: it builds and fades over a moment instead of instantly (the car has mass)
+	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-(5.0 + 2.5 * (1.0 - drift_amount)) * dt))
 
 	vel = fwd * f + right * l
 	heading += yaw_rate * dt
@@ -402,8 +441,8 @@ func _ground_up() -> Vector3:
 func _animate(dt: float, steer: float, f: float, l: float) -> void:
 	var a_long := (f - _f_last) / maxf(dt, 0.001)
 	_f_last = f
-	var want_pitch := clampf(a_long * 0.0045, -0.055, 0.045)          # + nose up (accelerating)
-	var want_roll := clampf(l * 0.01 + yaw_rate * f * 0.003, -0.075, 0.075)
+	var want_pitch := clampf(a_long * 0.0045 - load_shift * 0.025, -0.07, 0.05)   # + nose up (accelerating)
+	var want_roll := clampf(l * 0.012 + yaw_rate * f * 0.0035, -0.085, 0.085)
 	var spring := func(x: float, v: float, target: float, k: float, c: float) -> Vector2:
 		var acc := k * (target - x) - c * v
 		v += acc * dt

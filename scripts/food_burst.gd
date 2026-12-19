@@ -63,7 +63,8 @@ func launch(pieces: Array, from: Vector2, kind: String, count := 30) -> void:
 	_view.visible = true
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var start_dir := _ray(from)
-	var splat_col := Color(0.82, 0.68, 0.48) if kind == "ramen" else Color(0.28, 0.15, 0.07)
+	var splat_col: Color = {"ramen": Color(0.82, 0.68, 0.48), "drinks": Color(0.55, 0.62, 0.3), "dessert": Color(0.98, 0.96, 0.92),
+		"takoyaki": Color(0.36, 0.18, 0.08), "tofu": Color(0.95, 0.93, 0.86)}.get(kind, Color(0.28, 0.15, 0.07))
 	for i in count:
 		var node: Node3D
 		var scale_k := 1.0
@@ -77,7 +78,7 @@ func launch(pieces: Array, from: Vector2, kind: String, count := 30) -> void:
 			node.add_child(nm)
 			scale_k = _rng.randf_range(0.45, 0.7)
 		elif is_splat:
-			node = _splat_quad(splat_col if kind == "ramen" or i % 2 == 0 else Color(0.97, 0.96, 0.92))
+			node = _splat_quad(splat_col if kind != "bento" or i % 2 == 0 else Color(0.97, 0.96, 0.92))
 		else:
 			var src: MeshInstance3D = _pick(pieces)
 			var m := src.duplicate() as MeshInstance3D
