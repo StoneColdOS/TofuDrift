@@ -11,12 +11,11 @@ const LIST := [
 	# real glass and builds an interior behind it. Interior numbers are in the model's own space
 	# (+Z = front, metres): beltline and roof height, where the windscreen and rear glass meet the
 	# body (the cabin runs between them), and where the rear bench sits.
-	# GPT's refined EK9: rounded body, real glass, and its own cabin (floor, door cards, dash, wheel,
-	# radio). It only needs seats: "kit" lists which interior-kit pieces to add, sitting on its floor.
-	{"name": "EK9 Hatchback", "scene": "res://assets/car/ek9_refined.glb",
-	 "pixel": true, "gloss": 1.1, "seat": Vector3(-0.36, 0.66, -0.2),
-	 "interior": {"kit": ["Seat", "RearBench"], "floor": 0.38, "rear": -0.85, "scale": 0.9},
-	 "radio": Vector3(0.0, 0.715, 0.36)},
+	# The white EK9 Type R: a scanned-style model with its own full cabin (red seats, dash, wheel)
+	# and open windows, so it needs no interior kit and no glass. Right-hand drive, like the real one.
+	{"name": "EK9 Type R", "scene": "res://assets/car/ek9_white.glb",
+	 "pixel": false, "gloss": 0.9, "seat": Vector3(-0.39, 0.62, -0.28),
+	 "radio": Vector3(0.0, 0.78, 0.47)},
 	{"name": "Blue Sedan", "scene": "res://assets/car/blue_sedan.glb",
 	 "pixel": true, "gloss": 1.1, "seat": Vector3(-0.36, 0.5, 0.05),
 	 "interior": {"belt": 0.98, "roof": 1.38, "dash": 0.4, "rear": -0.5, "back": -0.89, "shelf": true}},
