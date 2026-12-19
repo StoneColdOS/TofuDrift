@@ -134,6 +134,10 @@ func _build_visual() -> void:
 	front_z = front
 	rear_z = rear
 	var lamp_y := box.size.y * 0.43
+	# Lamp spots default to guesses from the body's size; a car can give its own in cars.gd as
+	# Vector3(half-spacing, height, how far in from the bumper), in metres.
+	var head: Vector3 = car_spec.get("head", Vector3(0.55, lamp_y, -0.1))
+	var tail: Vector3 = car_spec.get("tail", Vector3(0.6, lamp_y + 0.04, 0.0))
 	_tail_mats.clear()
 	_tail_halos.clear()
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
@@ -143,27 +147,27 @@ func _build_visual() -> void:
 			if mt is ShaderMaterial and mt.has_meta("lamp") and mt.get_meta("lamp") == "tail":
 				_tail_mats.append(mt)
 	for side in [-1.0, 1.0]:
-		var head := SpotLight3D.new()
-		head.position = Vector3(side * 0.55, lamp_y, front + 0.1)
-		head.rotation.x = -0.16
-		head.spot_range = 40.0
-		head.spot_angle = 34.0
-		head.light_energy = 9.0
-		head.light_color = Color(1.0, 0.93, 0.78)
-		_visual.add_child(head)
+		var lamp := SpotLight3D.new()
+		lamp.position = Vector3(side * head.x, head.y, front + head.z + 0.2)
+		lamp.rotation.x = -0.16
+		lamp.spot_range = 40.0
+		lamp.spot_angle = 34.0
+		lamp.light_energy = 9.0
+		lamp.light_color = Color(1.0, 0.93, 0.78)
+		_visual.add_child(lamp)
 		# the lens itself glows...
 		var lens := Psx.halo(Color(1.0, 0.92, 0.75), 0.7, 1.2)
-		lens.position = Vector3(side * 0.6, lamp_y, front - 0.05)
+		lens.position = Vector3(side * (head.x + 0.05), head.y, front + head.z + 0.05)
 		_visual.add_child(lens)
 		# ...and the beam shows in the fog and rain
-		_visual.add_child(_beam(Vector3(side * 0.55, lamp_y, front - 0.05)))
+		_visual.add_child(_beam(Vector3(side * head.x, head.y, front + head.z + 0.05)))
 	for side in [-1.0, 1.0]:
-		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.45, 0.7)
-		th.position = Vector3(side * 0.6, lamp_y + 0.04, rear)
+		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.45, car_spec.get("tail_glow", 0.7))
+		th.position = Vector3(side * tail.x, tail.y, rear - tail.z)
 		_visual.add_child(th)
 		_tail_halos.append(th)
 	_tail_light = OmniLight3D.new()
-	_tail_light.position = Vector3(0, lamp_y, rear + 0.1)
+	_tail_light.position = Vector3(0, tail.y, rear + 0.1)
 	_tail_light.omni_range = 3.5
 	_tail_light.light_energy = 0.5
 	_tail_light.light_color = Color(1.0, 0.15, 0.12)
