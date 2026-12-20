@@ -34,10 +34,7 @@ func _ready() -> void:
 
 
 func _loop(path: String) -> AudioStreamPlayer:
-	var s: AudioStreamWAV = load(path)
-	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	s.loop_begin = 0
-	s.loop_end = s.data.size() / 2           # 16-bit mono: frames = bytes / 2
+	var s: AudioStreamWAV = load(path)        # looping is set in the .import (uncompressed, so no seam)
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = -80.0
