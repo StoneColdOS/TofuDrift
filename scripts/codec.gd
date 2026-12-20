@@ -24,8 +24,8 @@ func _ready() -> void:
 	var panel := Panel.new()
 	panel.size = Vector2(192, 58)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.05, 0.07, 0.88)
-	sb.border_color = Color(0.3, 0.9, 1.0)
+	sb.bg_color = Color(0.03, 0.035, 0.035, 0.82)
+	sb.border_color = Color(0.5, 0.52, 0.46, 0.75)
 	sb.set_border_width_all(1)
 	panel.add_theme_stylebox_override("panel", sb)
 	add_child(panel)
@@ -39,13 +39,14 @@ func _ready() -> void:
 	_name = Label.new()
 	_name.position = Vector2(58, 3)
 	_name.add_theme_font_size_override("font_size", 8)
-	_name.add_theme_color_override("font_color", Color(0.4, 0.95, 1.0))
+	_name.add_theme_color_override("font_color", Color(0.78, 0.36, 0.3))   # faded red, like a stamp
 	panel.add_child(_name)
 	_text = Label.new()
 	_text.position = Vector2(58, 15)
 	_text.size = Vector2(130, 40)
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text.add_theme_font_size_override("font_size", 9)
+	_text.add_theme_color_override("font_color", Color(0.84, 0.84, 0.8))
 	_text.add_theme_constant_override("line_spacing", -2)
 	_text.clip_text = true   # never spill out of the box, whatever the resolution
 	panel.add_child(_text)

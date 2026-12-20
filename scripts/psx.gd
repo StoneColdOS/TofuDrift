@@ -98,7 +98,7 @@ static func from_base(b: BaseMaterial3D) -> Material:
 
 static func add_post(parent: Node) -> ShaderMaterial:
 	var layer := CanvasLayer.new()
-	layer.layer = 50
+	layer.layer = -1   # under every HUD layer: grades the 3D world only, text stays clean
 	var rect := ColorRect.new()
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE

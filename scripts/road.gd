@@ -152,7 +152,7 @@ func _chunk(st: SurfaceTool, m: Material) -> void:
 
 func _surface() -> void:
 	var m := mat(surface)
-	var tile := 10.0 if surface == "road" else width
+	var tile := 20.0 if surface == "road" else (width * 2.0 if surface == "asphalt" else width)   # road/asphalt tex = 20 m long
 	for s in range(0, samples - 1, SEGMENT):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)

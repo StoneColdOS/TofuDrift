@@ -407,7 +407,6 @@ func _process(dt: float) -> void:
 	_hint_timer -= dt
 	_hud_hint.modulate.a = clampf(_hint_timer, 0.0, 1.0)
 	_hud_layer.scale = Vector2.ONE * InputSetup.ui_scale()
-	_hud_speed.text += "   " + InputSetup.res_label()
 
 
 # ---------------------------------------------------------------- world
@@ -418,7 +417,7 @@ func _environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.03, 0.04, 0.09)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.3, 0.36, 0.6)
+	env.ambient_light_color = Color(0.32, 0.38, 0.42)
 	env.ambient_light_energy = 0.6
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.07, 0.08, 0.16)
@@ -859,9 +858,9 @@ func _hud() -> void:
 	layer.layer = 60
 	add_child(layer)
 	_hud_layer = layer
-	_hud_time = _label(layer, Vector2(8, 6), 12, Color(1.0, 0.85, 0.55))
-	_hud_speed = _label(layer, Vector2(8, 22), 10, Color(0.8, 0.9, 1.0))
-	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.85, 0.85, 0.9))
+	_hud_time = _label(layer, Vector2(8, 6), 12, Color(0.86, 0.82, 0.7))
+	_hud_speed = _label(layer, Vector2(8, 22), 10, Color(0.68, 0.72, 0.66))
+	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.72, 0.72, 0.68))
 	_codec = Codec.new()
 	layer.add_child(_codec)
 	_food = FoodBox.new()
@@ -902,6 +901,14 @@ func _hud() -> void:
 	station.world = self
 	add_child(station)
 	station.build()
+	var poles := UtilityPoles.new()
+	poles.world = self
+	add_child(poles)
+	poles.build()
+	var dress := StreetDress.new()
+	dress.world = self
+	add_child(dress)
+	dress.build()
 	var marks := Landmarks.new()
 	marks.world = self
 	marks.codec = _codec

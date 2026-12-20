@@ -296,7 +296,7 @@ func _hud(layer: CanvasLayer) -> void:
 	_goal = Label.new()
 	_goal.position = Vector2(8, 34)
 	_goal.add_theme_font_size_override("font_size", 9)
-	_goal.add_theme_color_override("font_color", Color(1.0, 0.85, 0.5))
+	_goal.add_theme_color_override("font_color", Color(0.86, 0.82, 0.68))
 	_goal.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	_goal.add_theme_constant_override("shadow_offset_x", 1)
 	_goal.add_theme_constant_override("shadow_offset_y", 1)
@@ -316,7 +316,7 @@ func _hud(layer: CanvasLayer) -> void:
 	_tips_label = Label.new()
 	_tips_label.position = Vector2(8, 46)
 	_tips_label.add_theme_font_size_override("font_size", 8)
-	_tips_label.add_theme_color_override("font_color", Color(0.6, 1.0, 0.7))
+	_tips_label.add_theme_color_override("font_color", Color(0.7, 0.76, 0.62))
 	_tips_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	_tips_label.add_theme_constant_override("shadow_offset_x", 1)
 	_tips_label.add_theme_constant_override("shadow_offset_y", 1)
@@ -373,7 +373,7 @@ func _update_hud(dt: float) -> void:
 	var to := Vector2(aim_at.x - car.position.x, aim_at.z - car.position.z)
 	var fwd := Vector2(-sin(car.heading), -cos(car.heading))
 	_arrow.rotation = fwd.angle_to(to)
-	_arrow.add_theme_color_override("font_color", Color(1.0, 0.7, 0.35) if state == State.PICKUP else Color(0.45, 0.88, 1.0))
+	_arrow.add_theme_color_override("font_color", Color(0.9, 0.62, 0.36) if state == State.PICKUP else Color(0.9, 0.88, 0.78))
 	_tips_label.text = "TIPS ¥%d   (%d delivered)" % [tips, delivered]
 	if _card_t > 0.0:
 		_card_t -= dt

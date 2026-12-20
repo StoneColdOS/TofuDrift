@@ -5,7 +5,7 @@ class_name Weather
 extends Node3D
 
 const DROPS := 900
-const FOG := Color(0.17, 0.18, 0.22)
+const FOG := Color(0.16, 0.18, 0.17)   # Silent Hill f: grey with a sick green cast
 const SKY_TOP := Color(0.02, 0.025, 0.07)   # skyline shader's sky_top    # pale enough to read as fog, not just "more night"
 const DRY_ROUGH := {"road": 0.55, "asphalt": 0.55, "gravel": 1.0}
 const WET_ROUGH := {"road": 0.28, "asphalt": 0.3, "gravel": 0.6}
@@ -33,7 +33,7 @@ func build() -> void:
 	RenderingServer.global_shader_parameter_set("haze_color", FOG.srgb_to_linear())
 	# rain streaks
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.025, 0.9)
+	quad.size = Vector2(0.02, 0.75)
 	quad.center_offset = Vector3(0, -0.45, 0)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D

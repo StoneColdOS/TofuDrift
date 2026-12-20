@@ -10,7 +10,7 @@ uniform float speed = 17.0;
 uniform vec2 wind = vec2(1.2, 0.6);
 uniform float box = 30.0;
 uniform float box_h = 16.0;
-uniform vec4 tint : source_color = vec4(0.7, 0.75, 0.85, 0.38);
+uniform vec4 tint : source_color = vec4(0.66, 0.72, 0.72, 0.2);
 
 varying float fade;
 
@@ -29,7 +29,7 @@ void vertex() {
 	float on = step(float(INSTANCE_ID), amount * count);
 	world = mix(cam - to_cam * 0.0 + vec3(0.0, -1000.0, 0.0), world, on);
 	float d = length(p - cam);
-	fade = on * smoothstep(box * 0.5, 4.0, d) * smoothstep(0.8, 2.5, d);
+	fade = on * smoothstep(box * 0.5, 4.0, d) * smoothstep(2.0, 5.0, d);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
 }
 
