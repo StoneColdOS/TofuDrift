@@ -322,11 +322,11 @@ func _physics_process(dt: float) -> void:
 		# Progressive tyres: full bite at small angles, softening as you get sideways (so a slide
 		# carries and is easy to hold), firming up again near 55 deg so it never spins round.
 		var a := absf(slide_angle)
-		var tyre := 1.0 - 0.5 * smoothstep(0.1, 0.55, a) + 2.0 * smoothstep(0.7, 1.0, a)
+		var tyre := 1.0 - 0.25 * smoothstep(0.12, 0.55, a) + 2.0 * smoothstep(0.7, 1.0, a)
 		var g := lerpf(grip, drift_grip, drift_amount) * tyre
-		g *= 1.0 - 0.3 * clampf(load_shift, 0.0, 1.0)   # light tail under braking slides more freely
+		g *= 1.0 - 0.15 * clampf(load_shift, 0.0, 1.0)   # light tail under braking slides more freely
 		if drift_amount > 0.25:
-			g *= 1.0 - 0.35 * throttle * drift_amount     # power holds the slide (wheelspin)
+			g *= 1.0 - 0.2 * throttle * drift_amount     # power holds the slide (wheelspin)
 		var l0 := l
 		l = move_toward(l, 0.0, g * dt)
 		# momentum carries through: part of the sideways speed the tyres scrub off comes back as
@@ -340,7 +340,7 @@ func _physics_process(dt: float) -> void:
 	var steer_k := steer_rate * (1.0 - 0.12 * clampf((absf(f) - 30.0) / 12.0, 0.0, 1.0))
 	steer_k *= 1.0 + 0.4 * clampf(load_shift, 0.0, 1.0)
 	# the slide stops winding up past ~40 deg: the drift settles at a held angle instead of spinning
-	var over := smoothstep(0.45, 0.72, absf(slide_angle))
+	var over := smoothstep(0.25, 0.5, absf(slide_angle))
 	var over_d := over if signf(drift) == signf(-slide_angle) else 0.0
 	var over_s := over * 0.8 if signf(steer) == signf(-slide_angle) else 0.0   # steering into it can't spin you either
 	steer_gain = steer_k
@@ -349,12 +349,12 @@ func _physics_process(dt: float) -> void:
 	# it does - this is what makes the catch feel smooth instead of snapping straight
 	align_yaw = 0.0
 	if not flying and absf(f) > 3.0:
-		align_yaw = -slide_angle * (1.6 * (1.0 - 0.75 * drift_amount) * (1.0 - absf(steer) * 0.5) + 4.0 * smoothstep(0.6, 0.9, absf(slide_angle)))
+		align_yaw = -slide_angle * (2.4 * (1.0 - 0.75 * drift_amount) * (1.0 - absf(steer) * 0.5) + 4.0 * smoothstep(0.45, 0.75, absf(slide_angle)))
 		target_yaw += align_yaw
 	if flying:
 		target_yaw *= 0.3   # a little air control
 	# yaw has inertia: it builds and fades over a moment instead of instantly (the car has mass)
-	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-(5.0 + 2.5 * (1.0 - drift_amount)) * dt))
+	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-(7.0 + 3.0 * (1.0 - drift_amount)) * dt))
 
 	vel = fwd * f + right * l
 	heading += yaw_rate * dt

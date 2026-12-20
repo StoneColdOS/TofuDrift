@@ -67,6 +67,10 @@ var _card: PanelContainer
 var _card_text: Label
 var _card_t := 0.0
 var _arrow: Label
+var _route := RouteGuide.new()   # road-graph directions for the arrow
+var _route_m := 0.0               # metres to the door by road
+var _route_pt := Vector3.ZERO     # where the arrow points (a little way along the route)
+var _route_t := 0.0
 
 
 func build(layer: CanvasLayer) -> void:
@@ -172,8 +176,15 @@ func _pick_up() -> void:
 	state = State.DELIVER
 	var where := "the %s" % h["name"] if h["name"].ends_with("Inn") else "the %s house" % h["name"]
 	_set_target(h["zone"], where, Color(0.4, 0.85, 1.0))
+	if _route.pos.is_empty():
+		_route.build(world.roads)
+	_route.aim(target)
+	_route_t = 0.0
+	var r := _route.steer(car.position)
+	_route_m = r[1]
+	_route_pt = r[0]
 	_t = 0.0
-	_par = target_distance() * 1.8 / 14.0 + 20.0   # open map roads wind a lot: ~1.8x the straight line
+	_par = _route_m * 1.15 / 14.0 + 20.0   # by road, with a little slack
 	var what: String = {"drinks": "Two teas", "dessert": "A strawberry cake", "tofu": "Silken tofu"}.get(kind, kind.capitalize())
 	var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it."}.get(kind, "")
 	codec.interrupt("general", "Order up. %s for %s.%s Don't keep them waiting." % [what, where, warn])
@@ -221,7 +232,7 @@ func target_distance() -> float:
 
 
 func distance_ahead() -> float:
-	return target_distance()
+	return _route_m if state == State.DELIVER and _route_m > 0.0 else target_distance()
 
 
 # ---------------------------------------------------------------- visuals + HUD
@@ -348,8 +359,18 @@ func _update_hud(dt: float) -> void:
 		_goal.text = "▶ DELIVER to %s   %d m   %s%s" % [target_name, m, "-" if left < 0 else "", clock]
 	if _hold > 0.0:
 		_goal.text = ("Taking the order..." if not working else _goal.text + "   ■ hold...")
-	# arrow at the top: points to the target relative to where the car is facing
-	var to := Vector2(target.x - car.position.x, target.z - car.position.z)
+	# arrow at the top: points along the route (a spot ~30 m ahead on the best roads), relative to
+	# where the car is facing; it swings round before a turn-off and points back if you overshoot
+	_route_t -= dt
+	if working and _route_t <= 0.0:
+		_route_t = 0.15
+		var r := _route.steer(car.position)
+		_route_pt = r[0]
+		_route_m = r[1]
+	var aim_at := _route_pt if working else target
+	if working and target_distance() < 25.0:
+		aim_at = target   # last stretch: straight at the door
+	var to := Vector2(aim_at.x - car.position.x, aim_at.z - car.position.z)
 	var fwd := Vector2(-sin(car.heading), -cos(car.heading))
 	_arrow.rotation = fwd.angle_to(to)
 	_arrow.add_theme_color_override("font_color", Color(1.0, 0.7, 0.35) if state == State.PICKUP else Color(0.45, 0.88, 1.0))
