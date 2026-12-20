@@ -169,10 +169,27 @@ func _build_visual() -> void:
 		# ...and the beam shows in the fog and rain
 		_visual.add_child(_beam(Vector3(side * head.x, head.y, front + head.z + 0.05)))
 	for side in [-1.0, 1.0]:
-		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.45, car_spec.get("tail_glow", 0.7))
+		var th := Psx.halo(Color(1.0, 0.12, 0.1), 0.32, car_spec.get("tail_glow", 0.7))
 		th.position = Vector3(side * tail.x, tail.y, rear - tail.z)
 		_visual.add_child(th)
 		_tail_halos.append(th)
+	# amber side markers / corner lamps (meshes named Amber_*): a soft orange haze round each,
+	# and a faint amber spill on the ground by the front corners
+	for n in model.find_children("Amber*", "MeshInstance3D", true, false):
+		var am := n as MeshInstance3D
+		var c: Vector3 = _rel(am, _visual) * am.get_aabb().get_center()
+		var out := Vector3(signf(c.x), 0, 0) * 0.05
+		var haze := Psx.halo(Color(1.0, 0.5, 0.08), 0.42, 0.85)
+		haze.position = c + out
+		_visual.add_child(haze)
+		if "Corner" in String(n.name):
+			var spill := OmniLight3D.new()
+			spill.position = c + out * 4.0
+			spill.light_color = Color(1.0, 0.5, 0.1)
+			spill.omni_range = 1.6
+			spill.light_energy = 0.35
+			spill.shadow_enabled = false
+			_visual.add_child(spill)
 	_tail_light = OmniLight3D.new()
 	_tail_light.position = Vector3(0, tail.y, rear + 0.1)
 	_tail_light.omni_range = 3.5
@@ -474,7 +491,7 @@ func _animate(dt: float, steer: float, f: float, l: float) -> void:
 	var on := 1.0 if brake_in > 0.1 or f < -0.5 else 0.0
 	_brake_glow = move_toward(_brake_glow, on, dt * 12.0)
 	for m in _tail_mats:
-		m.set_shader_parameter("emission_energy", 2.5 + 5.0 * _brake_glow)
+		m.set_shader_parameter("emission_energy", 1.2 + 3.5 * _brake_glow)
 	for th in _tail_halos:
 		th.scale = Vector3.ONE * (1.0 + 0.9 * _brake_glow)
 	if _tail_light:

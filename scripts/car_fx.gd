@@ -28,7 +28,7 @@ var _last_thr := 0.0
 var _pops := 0
 var _pop_t := 0.0
 var _pop_cool := 0.0
-var _flame: MeshInstance3D
+var _flame: Node3D
 var _flame_light: OmniLight3D
 var _flame_t := 0.0
 var _audio: AudioStreamPlayer3D
@@ -43,6 +43,7 @@ var _eq: Array[MeshInstance3D] = []
 var _eq_t := 0.0
 var _puff_mesh: QuadMesh
 var _soft: GradientTexture2D
+var _wisps: Array[ImageTexture] = []   # cloudy puff textures (the vapour looks like vapour, not discs)
 
 
 func build() -> void:
@@ -56,6 +57,8 @@ func build() -> void:
 	g.add_point(0.5, Color(1, 1, 1, 0.6))
 	g.set_color(g.get_point_count() - 1, Color(1, 1, 1, 0))
 	_soft.gradient = g
+	for k in 4:
+		_wisps.append(_wisp_tex(k))
 	_puff_mesh = QuadMesh.new()
 	_puff_mesh.size = Vector2.ONE
 	for k in 70:
@@ -92,6 +95,9 @@ func _emit(at_local: Vector3, vel: Vector3, life: float, s0: float, s1: float, a
 		return
 	var p: Array = _free.pop_back()
 	var mi: MeshInstance3D = p[0]
+	var pm: StandardMaterial3D = p[1]
+	pm.albedo_texture = _wisps[_rng.randi() % _wisps.size()] if s1 > 0.6 else _soft
+	pm.uv1_scale = Vector3(-1.0 if _rng.randf() < 0.5 else 1.0, -1.0 if _rng.randf() < 0.5 else 1.0, 1.0)
 	mi.global_position = global_transform * at_local
 	mi.visible = true
 	p[2] = vel
@@ -134,29 +140,31 @@ func _update_puffs(dt: float) -> void:
 # ---------------------------------------------------------------- exhaust and backfire
 
 func _backfire_parts() -> void:
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.02
-	cone.bottom_radius = 0.16
-	cone.height = 0.8
-	cone.radial_segments = 8
-	cone.rings = 1
-	_flame = MeshInstance3D.new()
-	_flame.mesh = cone
+	# the flame: two crossed sprites along the pipe (a white-hot core fading through yellow and
+	# orange to nothing), additive, so from any angle it reads as a tongue of fire, not a cone
+	_flame = Node3D.new()
+	_flame.position = exhaust + Vector3(0, 0, 0.04)
+	_flame.visible = false
+	add_child(_flame)
 	var fm := StandardMaterial3D.new()
 	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fm.albedo_color = Color(1.0, 0.55, 0.15)
-	fm.emission_enabled = true
-	fm.emission = Color(1.0, 0.45, 0.1)
-	fm.emission_energy_multiplier = 6.0
-	_flame.material_override = fm
-	_flame.position = exhaust + Vector3(0, 0, 0.42)
-	_flame.rotation = Vector3(PI * 0.5, 0, 0)   # the wide end points out the back
-	_flame.visible = false
-	add_child(_flame)
-	var core := Psx.halo(Color(1.0, 0.6, 0.25), 1.8, 1.6)
-	core.position = Vector3(0, 0.1, 0)
+	fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	fm.albedo_texture = _flame_tex()
+	fm.albedo_color = Color(1.0, 0.9, 0.8)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.26, 0.7)
+	for r in [0.0, PI * 0.5]:
+		var leaf := MeshInstance3D.new()
+		leaf.mesh = q
+		leaf.material_override = fm
+		leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# quad's long side lies along the pipe (+Z, out the back), starting at the tip
+		leaf.transform = Transform3D(Basis(Vector3.BACK, r) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, 0.33))
+		_flame.add_child(leaf)
+	var core := Psx.halo(Color(1.0, 0.62, 0.3), 0.9, 1.4)
+	core.position = Vector3(0, 0, 0.06)
 	_flame.add_child(core)
 	_flame_light = OmniLight3D.new()
 	_flame_light.position = exhaust + Vector3(0, 0.2, 0.5)
@@ -203,10 +211,10 @@ func _exhaust(dt: float) -> void:
 	# cold-morning vapour: a steady breath, thicker under throttle
 	_vapor_t -= dt
 	if _vapor_t <= 0.0:
-		_vapor_t = lerpf(0.16, 0.05, thr)
+		_vapor_t = lerpf(0.09, 0.035, thr)
 		var back := car.global_transform.basis.z
-		var v := _car_vel() * 0.35 + back * lerpf(0.6, 2.0, thr) + Vector3(_rng.randf_range(-0.2, 0.2), 0.25, _rng.randf_range(-0.2, 0.2))
-		_emit(exhaust + Vector3(0, 0, 0.1), v, _rng.randf_range(1.8, 2.6), 0.25, lerpf(1.5, 2.3, thr), lerpf(0.35, 0.5, thr), Color(0.7, 0.72, 0.78))
+		var v := _car_vel() * 0.4 + back * lerpf(0.9, 2.4, thr) + Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf_range(0.1, 0.3), _rng.randf_range(-0.15, 0.15))
+		_emit(exhaust + Vector3(0, 0.01, 0.06), v, _rng.randf_range(1.4, 2.2), 0.12, lerpf(0.9, 1.4, thr), lerpf(0.2, 0.32, thr), Color(0.74, 0.76, 0.78))
 	# backfire: stab the throttle at speed, or lift off hard when you're really moving
 	_pop_cool -= dt
 	var spd := absf(car.speed)
@@ -224,8 +232,8 @@ func _exhaust(dt: float) -> void:
 			_pop_t = _rng.randf_range(0.07, 0.16)
 	if _flame_t > 0.0:
 		_flame_t -= dt
-		var k := clampf(_flame_t / 0.07, 0.0, 1.0)
-		_flame.scale = Vector3(1, 1, 1) * (0.6 + 0.6 * k)
+		var k := clampf(_flame_t / 0.08, 0.0, 1.0)
+		_flame.scale = Vector3(0.8 + 0.4 * k, 0.8 + 0.4 * k, 0.5 + 0.9 * k)
 		_flame_light.light_energy = 6.0 * k
 		if _flame_t <= 0.0:
 			_flame.visible = false
@@ -240,8 +248,8 @@ func _start_pops(n: int) -> void:
 
 func _pop() -> void:
 	_flame.visible = true
-	_flame_t = 0.07
 	_flame.rotation.z = _rng.randf() * TAU
+	_flame_t = _rng.randf_range(0.06, 0.1)
 	_audio.pitch_scale = _rng.randf_range(0.8, 1.25)
 	_audio.play()
 	var back := car.global_transform.basis.z
@@ -424,3 +432,40 @@ func _process(dt: float) -> void:
 		_radio_tick(dt)
 	_update_puffs(dt)
 	_update_shadow()
+
+
+## A soft, cloudy puff (seeded noise inside a round falloff), so vapour reads as vapour.
+func _wisp_tex(seed_i: int) -> ImageTexture:
+	var n := FastNoiseLite.new()
+	n.seed = 31 + seed_i * 17
+	n.frequency = 0.09
+	n.fractal_octaves = 3
+	var s := 48
+	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	for y in s:
+		for x in s:
+			var d := Vector2(x - s * 0.5, y - s * 0.5).length() / (s * 0.5)
+			var v := clampf(n.get_noise_2d(x, y) * 0.9 + 0.55, 0.0, 1.0)
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			a = a * a * (0.35 + 0.65 * v)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
+
+
+## Flame sprite: hot white root at the bottom (the pipe end), yellow, orange, ragged tip.
+func _flame_tex() -> ImageTexture:
+	var w := 16
+	var h := 48
+	var n := FastNoiseLite.new()
+	n.seed = 5
+	n.frequency = 0.25
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		var t := float(y) / (h - 1)          # 0 = at the pipe, 1 = tip
+		var col := Color(1.0, 0.96, 0.85).lerp(Color(1.0, 0.7, 0.2), smoothstep(0.0, 0.35, t)).lerp(Color(0.9, 0.28, 0.05), smoothstep(0.35, 0.9, t))
+		for x in w:
+			var u := absf(float(x) / (w - 1) - 0.5) * 2.0
+			var width := lerpf(0.75, 0.15, t) + n.get_noise_2d(x * 0.3, y) * 0.15
+			var a := clampf(1.0 - u / maxf(width, 0.05), 0.0, 1.0) * (1.0 - smoothstep(0.6, 1.0, t))
+			img.set_pixel(x, y, Color(col.r, col.g, col.b, a))
+	return ImageTexture.create_from_image(img)

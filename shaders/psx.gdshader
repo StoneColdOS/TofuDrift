@@ -12,6 +12,7 @@ uniform float metallic : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
 uniform bool emission_from_tex = false;
+uniform vec3 lamp_tint = vec3(1.0);   // lamp lenses: tints the glow (a red tail lens glows red even where the scan is grey)
 uniform bool use_vertex_color = false;
 uniform bool crisp = false;   // pixel-art texture: hard texels at any resolution
 global uniform float psx_crisp;   // the PS2 look: every texture gets hard texels
@@ -69,7 +70,7 @@ void fragment() {
 	METALLIC = metallic;
 	vec3 e = emission.rgb;
 	if (emission_from_tex) {
-		e = c.rgb;
+		e = c.rgb * lamp_tint;
 	}
 	if (use_vertex_color) {
 		e *= COLOR.rgb;

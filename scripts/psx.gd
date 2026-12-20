@@ -92,7 +92,15 @@ static func from_base(b: BaseMaterial3D) -> Material:
 	if lamp > 0.0:
 		m.set_shader_parameter("emission_from_tex", true)
 		m.set_shader_parameter("emission_energy", lamp)
-		m.set_meta("lamp", "head" if "headlight" in n else "tail")
+		m.set_meta("lamp", "head" if "headlight" in n else ("amber" if lamp < 1.0 else "tail"))
+		if "lens" in n:   # the separate glass pieces cut from the scan: tidy, glossy, tinted glow
+			m.set_shader_parameter("gloss", 1.0)
+			m.set_shader_parameter("roughness", 0.15)
+			if "headlight" in n:
+				m.set_shader_parameter("emission_energy", 1.5)
+				m.set_shader_parameter("lamp_tint", Vector3(1.0, 0.95, 0.86))
+			else:
+				m.set_shader_parameter("lamp_tint", Vector3(1.6, 0.16, 0.12))
 	return m
 
 
