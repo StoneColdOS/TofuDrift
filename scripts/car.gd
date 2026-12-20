@@ -19,8 +19,8 @@ const PELVIS_HEIGHT := 0.92   # pelvis height in the driver file, before scaling
 @export var reverse_max := 8.0
 @export var steer_rate := 1.0          # rad/s from the left stick
 @export var drift_rate := 1.9          # rad/s from the right stick
-@export var grip := 28.0               # how fast sideways slip dies (m/s^2)
-@export var drift_grip := 3.5          # grip while the drift stick is held
+@export var grip := 34.0               # how fast sideways slip dies (m/s^2)
+@export var drift_grip := 6.0          # grip while the drift stick is held
 ## Conventional controls: the car breaks into a drift by itself when you flick hard into a corner
 ## at speed, or tap the brake while turning. The right stick still adds extra angle on top.
 @export var auto_drift := true
@@ -54,6 +54,7 @@ var ai_drift := 0.0
 
 var _spawn := Transform3D.IDENTITY
 var _auto := 0.0                       # how far into an automatic drift we are (0..1)
+var _steer_s := 0.0                    # smoothed steering (the wheel turns, it doesn't teleport)
 ## Weight transfer, -1..1: + = load on the nose (braking), - = load on the tail (throttle).
 ## It decides which end grips: a loaded nose bites into corners, a light tail lets go.
 var load_shift := 0.0
@@ -280,6 +281,13 @@ func _physics_process(dt: float) -> void:
 		drift = ai_drift
 	throttle_in = throttle
 	brake_in = brake
+	if not ai:
+		# fine steering: a gentle curve so small stick moves make small corrections (full lock is
+		# still full lock), and the wheel winds on over ~0.15 s instead of snapping
+		var shaped := signf(steer) * pow(absf(steer), 1.6)
+		var rate := 7.0 if absf(shaped) > absf(_steer_s) else 10.0
+		_steer_s = move_toward(_steer_s, shaped, rate * dt)
+		steer = _steer_s
 
 	var fwd := Vector2(-sin(heading), -cos(heading))
 	var right := Vector2(cos(heading), -sin(heading))
@@ -287,15 +295,15 @@ func _physics_process(dt: float) -> void:
 	var l := vel.dot(right)
 
 	if auto_drift and not ai:
-		var fast := clampf((f - 12.0) / 10.0, 0.0, 1.0)          # nothing below ~45 km/h: town driving stays tidy
-		if brake > 0.25 and absf(steer) > 0.3 and f > 12.0:
-			_auto = 1.0                                         # brake-tap entry: kick the tail out
-		elif absf(steer) > 0.55 and fast > 0.0:
-			_auto = move_toward(_auto, 1.0, dt * 1.8 * fast)     # flicked hard into a corner at speed
+		var fast := clampf((f - 18.0) / 10.0, 0.0, 1.0)          # nothing below ~65 km/h: normal corners stay grippy
+		if brake > 0.5 and absf(steer) > 0.35 and f > 14.0:
+			_auto = 0.85                                        # brake-tap entry: a gentle kick of the tail
+		elif absf(steer) > 0.85 and fast > 0.0:
+			_auto = move_toward(_auto, 0.7, dt * 1.0 * fast)     # really flicked hard into a corner at speed
 		else:
 			_auto = move_toward(_auto, 0.0, dt * (1.2 if absf(steer) > 0.2 else 4.0))   # holds while you keep steering
 		# the slide follows your steering: keep turning to hold it, counter-steer to catch it
-		drift = clampf(drift + steer * _auto * 0.4, -1.0, 1.0)
+		drift = clampf(drift + steer * _auto * 0.22, -1.0, 1.0)
 
 	var flying := airborne and air_time > 0.08
 	if flying:
