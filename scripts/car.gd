@@ -19,8 +19,8 @@ const PELVIS_HEIGHT := 0.92   # pelvis height in the driver file, before scaling
 @export var reverse_max := 8.0
 @export var steer_rate := 1.0          # rad/s from the left stick
 @export var drift_rate := 1.9          # rad/s from the right stick
-@export var grip := 34.0               # how fast sideways slip dies (m/s^2)
-@export var drift_grip := 6.0          # grip while the drift stick is held
+@export var grip := 44.0               # how fast sideways slip dies (m/s^2)
+@export var drift_grip := 8.0          # grip while the drift stick is held
 ## Conventional controls: the car breaks into a drift by itself when you flick hard into a corner
 ## at speed, or tap the brake while turning. The right stick still adds extra angle on top.
 @export var auto_drift := true
@@ -284,8 +284,8 @@ func _physics_process(dt: float) -> void:
 	if not ai:
 		# fine steering: a gentle curve so small stick moves make small corrections (full lock is
 		# still full lock), and the wheel winds on over ~0.15 s instead of snapping
-		var shaped := signf(steer) * pow(absf(steer), 1.6)
-		var rate := 7.0 if absf(shaped) > absf(_steer_s) else 10.0
+		var shaped := signf(steer) * pow(absf(steer), 1.35)
+		var rate := 14.0 if absf(shaped) > absf(_steer_s) else 18.0
 		_steer_s = move_toward(_steer_s, shaped, rate * dt)
 		steer = _steer_s
 
@@ -330,9 +330,9 @@ func _physics_process(dt: float) -> void:
 		# Progressive tyres: full bite at small angles, softening as you get sideways (so a slide
 		# carries and is easy to hold), firming up again near 55 deg so it never spins round.
 		var a := absf(slide_angle)
-		var tyre := 1.0 - 0.25 * smoothstep(0.12, 0.55, a) + 2.0 * smoothstep(0.7, 1.0, a)
+		var tyre := 1.0 - 0.12 * smoothstep(0.15, 0.55, a) + 2.0 * smoothstep(0.7, 1.0, a)
 		var g := lerpf(grip, drift_grip, drift_amount) * tyre
-		g *= 1.0 - 0.15 * clampf(load_shift, 0.0, 1.0)   # light tail under braking slides more freely
+		g *= 1.0 - 0.05 * clampf(load_shift, 0.0, 1.0)   # light tail under braking slides more freely
 		if drift_amount > 0.25:
 			g *= 1.0 - 0.2 * throttle * drift_amount     # power holds the slide (wheelspin)
 		var l0 := l
@@ -362,7 +362,7 @@ func _physics_process(dt: float) -> void:
 	if flying:
 		target_yaw *= 0.3   # a little air control
 	# yaw has inertia: it builds and fades over a moment instead of instantly (the car has mass)
-	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-(7.0 + 3.0 * (1.0 - drift_amount)) * dt))
+	yaw_rate = lerpf(yaw_rate, target_yaw, 1.0 - exp(-(10.0 + 4.0 * (1.0 - drift_amount)) * dt))
 
 	vel = fwd * f + right * l
 	heading += yaw_rate * dt

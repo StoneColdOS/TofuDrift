@@ -41,11 +41,11 @@ func _physics_process(dt: float) -> void:
 	var move := Vector3(target.vel.x, 0.0, target.vel.y)
 	var want := car_fwd
 	if move.length() > 3.0:
-		want = (car_fwd * 0.35 + move.normalized() * 0.65).normalized()
+		want = (car_fwd * 0.82 + move.normalized() * 0.18).normalized()   # mostly the nose: grip turns look planted
 	# ease round to the new direction instead of snapping: drifts swing in smoothly
 	if not _started:
 		_dir = want
-	_dir = _dir.slerp(want, 1.0 - exp(-4.5 * dt)).normalized()
+	_dir = _dir.slerp(want, 1.0 - exp(-8.0 * dt)).normalized()
 	var dir := _dir
 	if MODES[mode][0] == "BUMPER":
 		# low on the nose, looking down the road: the car's own pitch and roll come through
