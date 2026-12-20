@@ -13,8 +13,8 @@ const DRIVER_SCALE := 0.75   # ~1.4 m: the hatch is a little small, so is everyo
 const SEAT := Vector3(-0.36, 0.62, -0.12)
 const PELVIS_HEIGHT := 0.92   # pelvis height in the driver file, before scaling (monkey: 1.23)
 
-@export var accel := 11.0
-@export var max_speed := 42.0          # m/s (~150 km/h)
+@export var accel := 8.5
+@export var max_speed := 31.0          # m/s (~110 km/h)
 @export var brake_force := 22.0
 @export var reverse_max := 8.0
 @export var steer_rate := 1.0          # rad/s from the left stick
@@ -85,6 +85,9 @@ var _front: Array[Node3D] = []
 
 func _ready() -> void:
 	_build_visual()
+	var au := CarAudio.new()
+	au.car = self
+	add_child(au)
 
 
 ## The moving body (sprung, pitched and rolled), for cameras that ride on it.

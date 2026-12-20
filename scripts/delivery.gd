@@ -184,7 +184,7 @@ func _pick_up() -> void:
 	_route_m = r[1]
 	_route_pt = r[0]
 	_t = 0.0
-	_par = _route_m * 1.15 / 14.0 + 20.0   # by road, with a little slack
+	_par = _route_m * 1.15 / 12.0 + 20.0   # by road, with a little slack
 	var what: String = {"drinks": "Two teas", "dessert": "A strawberry cake", "tofu": "Silken tofu"}.get(kind, kind.capitalize())
 	var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it."}.get(kind, "")
 	codec.interrupt("general", "Order up. %s for %s.%s Don't keep them waiting." % [what, where, warn])
