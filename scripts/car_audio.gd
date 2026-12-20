@@ -5,7 +5,7 @@ extends Node
 
 const REC_RPM := 3000.0                      # the loops were recorded at this rpm
 const IDLE := 900.0
-const REDLINE := 7200.0
+const REDLINE := 6500.0
 const GEAR_TOP: Array[float] = [8.0, 13.5, 19.0, 24.5, 31.0]   # m/s at redline in each gear
 
 var car: Car
@@ -82,6 +82,6 @@ func _process(dt: float) -> void:
 	_on.pitch_scale = pitch
 	_off.pitch_scale = pitch
 	var load_on := clampf(thr, 0.0, 1.0)
-	var level := lerpf(-14.0, -4.0, clampf((_rpm - IDLE) / (REDLINE - IDLE), 0.0, 1.0))
+	var level := lerpf(-26.0, -15.0, clampf((_rpm - IDLE) / (REDLINE - IDLE), 0.0, 1.0))
 	_on.volume_db = level + linear_to_db(maxf(load_on, 0.001)) * 0.5
 	_off.volume_db = level - 3.0 + linear_to_db(maxf(1.0 - load_on, 0.001)) * 0.5

@@ -219,10 +219,11 @@ func _exhaust(dt: float) -> void:
 	_pop_cool -= dt
 	var spd := absf(car.speed)
 	if _pop_cool <= 0.0:
-		if thr > 0.85 and _last_thr < 0.35 and spd > 4.0:
-			_start_pops(_rng.randi_range(1, 2))
-		elif thr < 0.15 and _last_thr > 0.8 and spd > 17.0:
-			_start_pops(_rng.randi_range(2, 4))   # overrun crackle
+		# rare: a treat now and then, not every time you touch the pedal
+		if thr < 0.15 and _last_thr > 0.8 and spd > 20.0 and _rng.randf() < 0.25:
+			_start_pops(_rng.randi_range(1, 3))   # overrun crackle after a hard pull
+		elif thr > 0.85 and _last_thr < 0.35 and spd > 12.0 and _rng.randf() < 0.06:
+			_start_pops(1)
 	_last_thr = thr
 	if _pops > 0:
 		_pop_t -= dt
@@ -243,7 +244,7 @@ func _exhaust(dt: float) -> void:
 func _start_pops(n: int) -> void:
 	_pops = n
 	_pop_t = 0.0
-	_pop_cool = 0.9
+	_pop_cool = 10.0
 
 
 func _pop() -> void:
