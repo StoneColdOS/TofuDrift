@@ -270,5 +270,5 @@ with wave.open(tmp, 'wb') as w:
     w.setsampwidth(2)
     w.setframerate(SR)
     w.writeframes((st * 32767).astype('<i2').tobytes())
-subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp, '-c:a', 'libvorbis', '-q:a', '5', OUT], check=True)
+subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp, '-c:a', 'libvorbis', '-q:a', '4', OUT], check=True)
 print('airy', round(N / SR, 1), 's ->', OUT)

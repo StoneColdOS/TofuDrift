@@ -11,8 +11,9 @@ const DRY_ROUGH := {"road": 0.55, "asphalt": 0.55, "gravel": 1.0}
 const WET_ROUGH := {"road": 0.28, "asphalt": 0.3, "gravel": 0.6}
 
 var env: Environment
-var rain := 1.0                  # current intensity 0..1
-var _target := 1.0
+var rain := 0.0                  # current intensity 0..1
+var _target := 0.0
+var cycle := false               # showers coming and going on their own (off until the real weather system)
 var _t := 0.0
 var _mat: ShaderMaterial
 var _rng := RandomNumberGenerator.new()
@@ -59,7 +60,7 @@ func build() -> void:
 func _process(dt: float) -> void:
 	# showers come and go: a few minutes of rain, a couple dry, drifting between
 	_t -= dt
-	if _t <= 0.0:
+	if cycle and _t <= 0.0:
 		_target = 0.0 if _target > 0.5 else _rng.randf_range(0.6, 1.0)
 		_t = _rng.randf_range(150.0, 300.0) if _target > 0.0 else _rng.randf_range(90.0, 180.0)
 	rain = move_toward(rain, _target, dt / 20.0)   # ~20 s to roll in or ease off

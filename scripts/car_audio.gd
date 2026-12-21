@@ -1,5 +1,5 @@
 ## The car's sound: a 4-cylinder engine (two synthesized loops, on and off throttle, pitched by
-## a simple 5-speed gearbox model) and the radio. M / Start flips stations: airy jungle -> jungle -> off.
+## a simple 5-speed gearbox model) and the radio. M / Start flips stations: 3 AM bump -> airy jungle -> jungle -> off.
 class_name CarAudio
 extends Node
 
@@ -12,8 +12,8 @@ var car: Car
 var _on: AudioStreamPlayer
 var _off: AudioStreamPlayer
 var _radio: AudioStreamPlayer
-const STATIONS := ["res://assets/audio/jungle_airy.ogg", "res://assets/audio/jungle.ogg"]
-const STATION_DB := [-7.0, -9.0]           # the airy one is mixed quieter (more dynamics)
+const STATIONS := ["res://assets/audio/bump.ogg", "res://assets/audio/jungle_airy.ogg", "res://assets/audio/jungle.ogg"]
+const STATION_DB := [-8.0, -7.0, -9.0]     # the airy one is mixed quieter (more dynamics)
 var _station := 0                          # index into STATIONS, or STATIONS.size() for off
 var _idle: AudioStreamPlayer               # a real recorded idle, for when you're crawling or stopped
 var _sfx: AudioStreamPlayer                # ignition / door / window / glass one-shots

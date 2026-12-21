@@ -366,7 +366,7 @@ func _physics_process(dt: float) -> void:
 			f = move_toward(f, -reverse_max, brake * accel * 0.6 * dt)
 	f = move_toward(f, 0.0, (0.6 + 0.012 * f * f) * dt)   # rolling + air drag
 	if hb > 0.0 and not flying:
-		f = move_toward(f, 0.0, 6.5 * hb * dt)                # locked rears scrub speed
+		f = move_toward(f, 0.0, 2.0 * hb * dt)                # locked rears scrub a little; the momentum carries
 	f = clampf(f, -reverse_max, max_speed)
 
 	drift_amount = lerpf(drift_amount, absf(drift), 1.0 - exp(-5.0 * dt))
@@ -384,7 +384,7 @@ func _physics_process(dt: float) -> void:
 		if drift_amount > 0.25:
 			g *= 1.0 - 0.3 * throttle * drift_amount     # power holds the slide (wheelspin)
 		g *= 1.0 - 0.55 * _punch * throttle             # the stab breaks the rear loose for a moment
-		g *= 1.0 - 0.7 * hb                             # rears locked: they slide instead of grip
+		g *= 1.0 - 0.88 * hb                            # rears locked: the car keeps sliding the way it was going
 		var l0 := l
 		l = move_toward(l, 0.0, g * dt)
 		# momentum carries through: part of the sideways speed the tyres scrub off comes back as
@@ -393,6 +393,8 @@ func _physics_process(dt: float) -> void:
 			f = minf(f + absf(l0 - l) * (0.55 * smoothstep(0.1, 0.4, drift_amount) + 0.25 * throttle * _punch), max_speed)   # only slides carry speed
 
 	var speed_factor := clampf(absf(f) / 10.0, 0.0, 1.0) * (1.0 if f >= 0.0 else -1.0)
+	if hb > 0.0:   # mid handbrake turn the car keeps rotating the same way, even once it's sliding backwards
+		speed_factor = lerpf(speed_factor, clampf(vel.length() / 10.0, 0.0, 1.0), hb)
 	# steering calms down at high speed (stable on the straights), and bites harder with weight
 	# on the nose: brake into a bend and the car tucks in (trail braking)
 	var steer_k := steer_rate * (1.0 - 0.12 * clampf((absf(f) - 30.0) / 12.0, 0.0, 1.0))
@@ -403,8 +405,8 @@ func _physics_process(dt: float) -> void:
 	var over_s := over * 0.8 if signf(steer) == signf(-slide_angle) else 0.0   # steering into it can't spin you either
 	steer_gain = steer_k
 	var target_yaw := (steer * steer_k * (1.0 - over_s) + drift * drift_rate * (1.0 - over_d)) * speed_factor
-	# handbrake turn: even at town speeds the car pivots hard round its front wheels
-	target_yaw += steer * 2.9 * hb * clampf(vel.length() / 4.0, 0.0, 1.0)
+	# handbrake turn: the faster you're going, the harder the tail swings - no speed, no swing
+	target_yaw += steer * 1.7 * hb * smoothstep(3.0, 13.0, vel.length())
 	# a car that's sliding wants to line back up with where it's going; the more grip, the more
 	# it does - this is what makes the catch feel smooth instead of snapping straight
 	align_yaw = 0.0

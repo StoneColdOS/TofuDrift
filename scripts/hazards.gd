@@ -269,7 +269,8 @@ func _edges() -> void:
 		if vn > 0.0:
 			car.vel -= nrm * vn * 1.5                         # bounce off
 			car.vel *= 0.9                                    # and scrub some speed
-			_glance(r, i, clampf(vn / 8.0, 0.25, 0.8))
+			if car.handbrake < 0.3:   # mid-handbrake-turn the rail just bounces you; it doesn't straighten the car
+				_glance(r, i, clampf(vn / 8.0, 0.25, 0.8))
 			if vn > 1.5 and _rail_cool <= 0.0:
 				_jolt(clampf(vn / 14.0, 0.1, 1.0), clampf(vn / 20.0, 0.1, 0.8))
 				if car.audio and vn > 3.0:
