@@ -13,6 +13,7 @@ const TEX_BARK := preload("res://assets/env/bark.png")
 const TEX_FOLIAGE := preload("res://assets/env/foliage.png")
 const TOFU_SHOP := preload("res://assets/buildings/tofu_shop.glb")
 const SHOP_DEPTH := 5.8
+const ROAD_WIDEN := 1.15            # every road a touch wider than its spec (room to swing the car round)
 const PAD_R := 8.0                  # junction pad radius
 
 # junctions (x east, z south; the summit is north = -z)
@@ -89,6 +90,7 @@ func _road(name: String, control: Array, spec: Dictionary) -> Road:
 	r.road_name = name
 	for k in spec:
 		r.set(k, spec[k])
+	r.width *= ROAD_WIDEN
 	r.make(control)
 	r.keep_clear = junctions
 	roads[name] = r
@@ -923,7 +925,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  RS extra angle  Y reset  X car  B camera  START radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  Z/X extra angle  R reset  C car  V camera  TAB showroom  M radio  F3 perf"
+	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  RS extra angle  Y reset  X car  B camera  START radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  Z/X extra angle  R reset  C car  V camera  TAB showroom  M radio  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

@@ -13,8 +13,8 @@ const DRIVER_SCALE := 0.75   # ~1.4 m: the hatch is a little small, so is everyo
 const SEAT := Vector3(-0.36, 0.62, -0.12)
 const PELVIS_HEIGHT := 0.92   # pelvis height in the driver file, before scaling (monkey: 1.23)
 
-@export var accel := 8.5
-@export var max_speed := 31.0          # m/s (~110 km/h)
+@export var accel := 8.9
+@export var max_speed := 32.5          # m/s (~117 km/h)
 @export var brake_force := 22.0
 @export var reverse_max := 8.0
 @export var steer_rate := 1.0          # rad/s from the left stick
@@ -56,6 +56,7 @@ var _spawn := Transform3D.IDENTITY
 var _auto := 0.0                       # how far into an automatic drift we are (0..1)
 var _steer_s := 0.0                    # smoothed steering (the wheel turns, it doesn't teleport)
 var _thr_last := 0.0
+var handbrake := 0.0                   # 0..1: rear wheels locked
 var _power_slide := false             # this slide was started with the pedal
 var _punch := 0.0                      # a stab of throttle mid-corner: extra shove for a moment
 @export var engine_brake := 4.5        # m/s^2 when you're off the pedal (no long coasting)
@@ -301,13 +302,16 @@ func _physics_process(dt: float) -> void:
 	var brake := Input.get_action_strength("brake")
 	var steer := Input.get_axis("steer_right", "steer_left")   # + = left
 	var drift := Input.get_axis("drift_right", "drift_left")
+	var hb := Input.get_action_strength("handbrake")
 	if ai:
 		throttle = ai_throttle
 		brake = ai_brake
 		steer = ai_steer
 		drift = ai_drift
+		hb = 0.0
 	throttle_in = throttle
-	brake_in = brake
+	brake_in = maxf(brake, hb)                                 # brake lights come on with the handbrake too
+	handbrake = hb
 	if not ai:
 		# fine steering: a gentle curve so small stick moves make small corrections (full lock is
 		# still full lock), and the wheel winds on over ~0.15 s instead of snapping
@@ -343,6 +347,8 @@ func _physics_process(dt: float) -> void:
 			_power_slide = false
 		drift = clampf(drift + steer * _auto * (0.95 if _power_slide else 0.22), -1.0, 1.0)
 
+	if hb > 0.0:
+		drift = clampf(drift + steer * hb * 1.0, -1.0, 1.0)     # the tail comes round the way you steer
 	var flying := airborne and air_time > 0.08
 	if flying:
 		throttle = 0.0
@@ -359,6 +365,8 @@ func _physics_process(dt: float) -> void:
 		else:
 			f = move_toward(f, -reverse_max, brake * accel * 0.6 * dt)
 	f = move_toward(f, 0.0, (0.6 + 0.012 * f * f) * dt)   # rolling + air drag
+	if hb > 0.0 and not flying:
+		f = move_toward(f, 0.0, 6.5 * hb * dt)                # locked rears scrub speed
 	f = clampf(f, -reverse_max, max_speed)
 
 	drift_amount = lerpf(drift_amount, absf(drift), 1.0 - exp(-5.0 * dt))
@@ -370,12 +378,13 @@ func _physics_process(dt: float) -> void:
 		# Progressive tyres: full bite at small angles, softening as you get sideways (so a slide
 		# carries and is easy to hold), firming up again near 55 deg so it never spins round.
 		var a := absf(slide_angle)
-		var tyre := 1.0 - 0.12 * smoothstep(0.15, 0.55, a) + 2.0 * smoothstep(0.7, 1.0, a)
+		var tyre := 1.0 - 0.12 * smoothstep(0.15, 0.55, a) + 2.0 * smoothstep(0.7, 1.0, a) * (1.0 - hb)   # handbrake: let it swing past 55 deg
 		var g := lerpf(grip, drift_grip, drift_amount) * tyre
 		g *= 1.0 - 0.05 * clampf(load_shift, 0.0, 1.0)   # light tail under braking slides more freely
 		if drift_amount > 0.25:
 			g *= 1.0 - 0.3 * throttle * drift_amount     # power holds the slide (wheelspin)
 		g *= 1.0 - 0.55 * _punch * throttle             # the stab breaks the rear loose for a moment
+		g *= 1.0 - 0.7 * hb                             # rears locked: they slide instead of grip
 		var l0 := l
 		l = move_toward(l, 0.0, g * dt)
 		# momentum carries through: part of the sideways speed the tyres scrub off comes back as
@@ -389,16 +398,18 @@ func _physics_process(dt: float) -> void:
 	var steer_k := steer_rate * (1.0 - 0.12 * clampf((absf(f) - 30.0) / 12.0, 0.0, 1.0))
 	steer_k *= 1.0 + 0.4 * clampf(load_shift, 0.0, 1.0)
 	# the slide stops winding up past ~40 deg: the drift settles at a held angle instead of spinning
-	var over := smoothstep(0.25, 0.5, absf(slide_angle))
+	var over := smoothstep(0.25, 0.5, absf(slide_angle)) * (1.0 - hb)   # no spin guard with the handbrake up
 	var over_d := over if signf(drift) == signf(-slide_angle) else 0.0
 	var over_s := over * 0.8 if signf(steer) == signf(-slide_angle) else 0.0   # steering into it can't spin you either
 	steer_gain = steer_k
 	var target_yaw := (steer * steer_k * (1.0 - over_s) + drift * drift_rate * (1.0 - over_d)) * speed_factor
+	# handbrake turn: even at town speeds the car pivots hard round its front wheels
+	target_yaw += steer * 2.9 * hb * clampf(vel.length() / 4.0, 0.0, 1.0)
 	# a car that's sliding wants to line back up with where it's going; the more grip, the more
 	# it does - this is what makes the catch feel smooth instead of snapping straight
 	align_yaw = 0.0
 	if not flying and absf(f) > 3.0:
-		align_yaw = -slide_angle * (2.4 * (1.0 - 0.75 * drift_amount) * (1.0 - absf(steer) * 0.5) + 4.0 * smoothstep(0.45, 0.75, absf(slide_angle)))
+		align_yaw = -slide_angle * (1.0 - 0.9 * hb) * (2.4 * (1.0 - 0.75 * drift_amount) * (1.0 - absf(steer) * 0.5) + 4.0 * smoothstep(0.45, 0.75, absf(slide_angle)))
 		target_yaw += align_yaw
 	if flying:
 		target_yaw *= 0.3   # a little air control

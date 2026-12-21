@@ -6,7 +6,7 @@ extends Node
 const REC_RPM := 3000.0                      # the loops were recorded at this rpm
 const IDLE := 900.0
 const REDLINE := 6500.0
-const GEAR_TOP: Array[float] = [8.0, 13.5, 19.0, 24.5, 31.0]   # m/s at redline in each gear
+const GEAR_TOP: Array[float] = [8.4, 14.2, 20.0, 25.7, 32.5]   # m/s at redline in each gear
 
 var car: Car
 var _on: AudioStreamPlayer

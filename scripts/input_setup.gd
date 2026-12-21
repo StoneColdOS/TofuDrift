@@ -41,6 +41,8 @@ func _ready() -> void:
 	_button("reset", JOY_BUTTON_Y)
 	_keys("toggle_scene", [KEY_TAB])
 	_button("toggle_scene", JOY_BUTTON_BACK)
+	_keys("handbrake", [KEY_SPACE])
+	_button("handbrake", JOY_BUTTON_A)
 	_keys("radio", [KEY_M])
 	_button("radio", JOY_BUTTON_START)
 	_keys("toggle_debug", [KEY_F3])
