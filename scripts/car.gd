@@ -57,6 +57,18 @@ var _auto := 0.0                       # how far into an automatic drift we are 
 var _steer_s := 0.0                    # smoothed steering (the wheel turns, it doesn't teleport)
 var _thr_last := 0.0
 var handbrake := 0.0                   # 0..1: rear wheels locked
+## Manual gearbox: an H-pattern on the right stick (1 3 5 across the top, 2 4 R along the
+## bottom, click the stick for neutral). Flick into a slot and it stays in gear.
+var manual := true
+var gear := 1                          # -1 reverse, 0 neutral, 1..5
+var rpm := 900.0
+var shift_stick := Vector2.ZERO        # where the right stick is (for the shifter on the HUD)
+var _shift_cut := 0.0                  # a moment off the power while the clutch is in
+const GEAR_TOP: Array[float] = [8.4, 14.2, 20.0, 25.7, 32.5]   # m/s at the redline in each gear
+const GEAR_PULL: Array[float] = [1.9, 1.75, 1.6, 1.47, 1.38]  # how hard each gear pulls
+const IDLE_RPM := 900.0
+const REDLINE := 6500.0
+signal shifted(gear: int)
 var _power_slide := false             # this slide was started with the pedal
 var _punch := 0.0                      # a stab of throttle mid-corner: extra shove for a moment
 @export var engine_brake := 4.5        # m/s^2 when you're off the pedal (no long coasting)
@@ -309,6 +321,8 @@ func _physics_process(dt: float) -> void:
 		steer = ai_steer
 		drift = ai_drift
 		hb = 0.0
+	if not ai:
+		_shifter(dt)
 	throttle_in = throttle
 	brake_in = maxf(brake, hb)                                 # brake lights come on with the handbrake too
 	handbrake = hb
@@ -356,14 +370,17 @@ func _physics_process(dt: float) -> void:
 	else:
 		var g := Terrain.slope(position.x, position.z)
 		f -= SLOPE_PULL * clampf(g.dot(fwd), -0.6, 0.6) * dt   # uphill slows you, downhill pulls
-	f += throttle * accel * (1.0 + 0.8 * _punch) * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
-	if not flying and f > 0.0:
-		f = move_toward(f, 0.0, engine_brake * (1.0 - throttle) * clampf(f / 3.0, 0.0, 1.0) * dt)   # engine braking
-	if brake > 0.0:
-		if f > 0.5:
-			f = move_toward(f, 0.0, brake * brake_force * dt)
-		else:
-			f = move_toward(f, -reverse_max, brake * accel * 0.6 * dt)
+	if manual and not ai:
+		f = _manual_drive(f, throttle, brake, flying, dt)
+	else:
+		f += throttle * accel * (1.0 + 0.8 * _punch) * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
+		if not flying and f > 0.0:
+			f = move_toward(f, 0.0, engine_brake * (1.0 - throttle) * clampf(f / 3.0, 0.0, 1.0) * dt)   # engine braking
+		if brake > 0.0:
+			if f > 0.5:
+				f = move_toward(f, 0.0, brake * brake_force * dt)
+			else:
+				f = move_toward(f, -reverse_max, brake * accel * 0.6 * dt)
 	f = move_toward(f, 0.0, (0.6 + 0.012 * f * f) * dt)   # rolling + air drag
 	if hb > 0.0 and not flying:
 		f = move_toward(f, 0.0, 2.0 * hb * dt)                # locked rears scrub a little; the momentum carries
@@ -655,3 +672,65 @@ func _seat_driver(model: Node3D, seat: Vector3, hide_shell: bool) -> void:
 	if hide_shell:
 		for mi in model.find_children("Cabin*pillars*", "MeshInstance3D", true, false):
 			(mi as MeshInstance3D).visible = false
+
+
+# ---------------------------------------------------------------- manual gearbox
+
+const _GATE := {Vector2i(-1, -1): 1, Vector2i(-1, 1): 2, Vector2i(0, -1): 3, Vector2i(0, 1): 4,
+	Vector2i(1, -1): 5, Vector2i(1, 1): -1}
+
+
+func _shifter(dt: float) -> void:
+	_shift_cut = maxf(_shift_cut - dt, 0.0)
+	if Input.is_action_just_pressed("toggle_manual"):
+		manual = not manual
+		gear = 1
+	if not manual:
+		return
+	var v := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	shift_stick = v if v.length() > 0.15 else Vector2.ZERO
+	var want := gear
+	if v.length() > 0.75 and absf(v.y) > 0.55:      # flicked into a slot: it latches there
+		var col := -1 if v.x < -0.35 else (1 if v.x > 0.35 else 0)
+		want = _GATE[Vector2i(col, -1 if v.y < 0.0 else 1)]
+	if Input.is_action_just_pressed("shift_neutral"):
+		want = 0
+	# keyboard: sequential, Q down E up (R, N, 1..5)
+	if Input.is_action_just_pressed("shift_up"):
+		want = mini(gear + 1, 5) if gear >= 0 else 0
+	if Input.is_action_just_pressed("shift_down"):
+		want = gear - 1 if gear > 0 else -1
+	if want != gear:
+		if want == -1 and speed > 2.0:
+			return                                       # no reverse while rolling forward: it just grinds
+		gear = want
+		_shift_cut = 0.14
+		shifted.emit(gear)
+
+
+func _manual_drive(f: float, throttle: float, brake: float, flying: bool, dt: float) -> float:
+	var thr := throttle if _shift_cut <= 0.0 else 0.0
+	if gear > 0:
+		var top: float = GEAR_TOP[gear - 1]
+		var rn := f / top
+		# torque: weak when lugging a tall gear, strong through the middle, gone at the limiter
+		var torque := clampf(0.45 + 1.4 * rn, 0.45, 1.0) * (1.0 - smoothstep(0.94, 1.0, rn))
+		if not flying:
+			f += thr * accel * GEAR_PULL[gear - 1] * torque * (1.0 + 0.8 * _punch) * dt
+			if f > 0.0:   # engine braking, harder in the low gears
+				f = move_toward(f, 0.0, engine_brake * (0.5 + 0.5 * GEAR_PULL[gear - 1]) * (1.0 - thr) * clampf(f / 3.0, 0.0, 1.0) * dt)
+		var free := IDLE_RPM + thr * 2200.0               # clutch slipping off the line
+		rpm = clampf(maxf(rn * REDLINE, free if f < top * 0.3 else 0.0), IDLE_RPM, REDLINE)
+		if rn > 0.995 and thr > 0.3:
+			rpm = REDLINE - randf() * 400.0               # bouncing off the limiter
+	elif gear == -1:
+		if f > 0.5:
+			f = move_toward(f, 0.0, thr * brake_force * 0.5 * dt)
+		elif not flying:
+			f = move_toward(f, -reverse_max, thr * accel * 0.9 * dt)
+		rpm = clampf(IDLE_RPM + absf(f) / reverse_max * 4000.0 + thr * 600.0, IDLE_RPM, REDLINE)
+	else:
+		rpm = move_toward(rpm, IDLE_RPM + thr * (REDLINE - IDLE_RPM), dt * (9000.0 if thr > 0.1 else 4000.0))
+	if brake > 0.0:
+		f = move_toward(f, 0.0, brake * brake_force * dt)
+	return f

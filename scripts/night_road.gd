@@ -902,8 +902,9 @@ func _hud() -> void:
 	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.72, 0.72, 0.68))
 	_codec = Codec.new()
 	layer.add_child(_codec)
+	_codec.visible = false   # no character dialog box: the food sits on the left, the gear stick on the right
 	_food = FoodBox.new()
-	_food.position = Vector2(282, 104)
+	_food.position = Vector2(6, 92)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):
 			_food.kind = a.substr(7)
@@ -916,6 +917,9 @@ func _hud() -> void:
 	_food.burst.connect(_on_food_burst)
 	_splat = FoodBurst.new()
 	layer.add_child(_splat)   # on top of the whole HUD
+	var shifter := ShifterHud.new()
+	shifter.car = car
+	layer.add_child(shifter)
 	_debug = DebugOverlay.new()
 	layer.add_child(_debug)
 	_hazards = Hazards.new()
@@ -964,7 +968,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad◀ job board  RS extra angle  Y reset  X car  B camera  hold RB radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P job board  Z/X extra angle  R reset  C car  V camera  TAB showroom  hold SHIFT radio  F3 perf"
+	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad◀ job board  RS gear stick (click = N)  Y reset  X car  B camera  hold RB radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P job board  Q/E gears  G auto/manual  Z/X extra angle  R reset  C car  V camera  TAB showroom  hold SHIFT radio  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

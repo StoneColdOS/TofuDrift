@@ -66,6 +66,7 @@ func _ready() -> void:
 	_deck.visible = false
 	_deck.draw.connect(_draw_deck)
 	_deck_layer.add_child(_deck)
+	car.shifted.connect(func(_g: int): play("door", -22.0, 2.4))   # the clunk of the lever
 	_on.play()
 	_off.play()
 	_idle.play()
@@ -200,6 +201,9 @@ func _process(dt: float) -> void:
 	elif _gear > 0 and f / GEAR_TOP[_gear - 1] * REDLINE < REDLINE * 0.62:
 		_gear -= 1
 	var want: float = maxf(IDLE + thr * 300.0, f / GEAR_TOP[_gear] * REDLINE)
+	if car.manual and not car.ai:   # your gearbox, your revs
+		want = car.rpm
+		thr = thr if car._shift_cut <= 0.0 else 0.0
 	# wheelspin: sliding on the gas, or in the air, the revs flare up
 	want += car.drift_amount * thr * 1600.0
 	if car.airborne:
