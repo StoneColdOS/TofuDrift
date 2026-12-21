@@ -33,7 +33,7 @@ var _speaking_left := true
 
 func _ready() -> void:
 	size = Vector2(W, H)
-	position = Vector2(_home_x(), 320.0)
+	position = Vector2(_home_x(), -90.0)
 	var panel := Panel.new()
 	panel.size = Vector2(W, H)
 	var sb := StyleBoxFlat.new()
@@ -78,14 +78,14 @@ func _portrait(at: Vector2) -> TextureRect:
 	return r
 
 
-## Sits to the right of the food box, above the controls hint.
+## Top centre, under the route arrow: never over the car, the food or the controls.
 func _home_x() -> float:
-	return 212.0
+	var w: float = get_viewport_rect().size.x / InputSetup.ui_scale()
+	return w * 0.5 - W * 0.5
 
 
 func _shown_y() -> float:
-	var h: float = get_viewport_rect().size.y / InputSetup.ui_scale()
-	return h - H - 36.0
+	return 56.0
 
 
 func say(who: String, line: String) -> void:
@@ -109,7 +109,7 @@ func _next() -> void:
 		_open = false
 		var out := create_tween()
 		_tw = out
-		out.tween_property(self, "position:y", _shown_y() + 90.0, 0.15)
+		out.tween_property(self, "position:y", -90.0, 0.15)
 		return
 	_busy = true
 	var item: Array = _queue.pop_front()
@@ -130,7 +130,7 @@ func _next() -> void:
 	var tw := create_tween()
 	_tw = tw
 	if not _open:
-		position.y = _shown_y() + 90.0
+		position.y = -90.0
 		tw.tween_property(self, "position:y", _shown_y(), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		_open = true
 	var chars: int = item[1].length()

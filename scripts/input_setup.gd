@@ -67,6 +67,7 @@ func _ready() -> void:
 	_keys("shift_up", [KEY_E])
 	_keys("shift_down", [KEY_Q])
 	_keys("toggle_manual", [KEY_G])
+	_keys("toggle_physics", [KEY_F6])
 	_keys("dbg_retro", [KEY_5])
 	_keys("dbg_rain", [KEY_6])
 	_button("dbg_rain", JOY_BUTTON_LEFT_SHOULDER)

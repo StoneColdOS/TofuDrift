@@ -57,6 +57,23 @@ var _auto := 0.0                       # how far into an automatic drift we are 
 var _steer_s := 0.0                    # smoothed steering (the wheel turns, it doesn't teleport)
 var _thr_last := 0.0
 var handbrake := 0.0                   # 0..1: rear wheels locked
+## --- the tyre model (real_physics): two axles, weight transfer, slip-angle tyres, rear drive
+var real_physics := true               # F6 (keyboard) swaps back to the old arcade model
+@export var power := 125.0             # engine power, as acceleration x speed (sets the top end)
+@export var mu := 1.06                 # tyre grip on tarmac (Grip)
+@export var slide_hold := 0.72         # how much grip a tyre keeps once it's fully sliding (Drift grip)
+@export var max_lock := 0.6            # front wheel angle at walking pace, rad (Steering)
+@export var kick := 1.0                # clutch kick strength when you stamp the gas mid-turn (Drift kick)
+@export var assist := 0.55             # countersteer help, 0..1
+const WB_A := 1.25                     # CG to front axle (m): a touch rear-heavy, like a drift car
+const WB_B := 1.15                     # CG to rear axle (m)
+const CG_H := 0.52                     # CG height (m)
+const G := 9.81
+var rear_slip := 0.0                   # how hard the rear tyres are sliding (m/s): smoke, marks, squeal
+var front_slip := 0.0
+var wheelspin := 0.0                   # 0..1
+var _ax := 0.0                         # longitudinal acceleration (for weight transfer)
+var _kick_t := 0.0
 ## Manual gearbox: an H-pattern on the right stick (1 3 5 across the top, 2 4 R along the
 ## bottom, click the stick for neutral). Flick into a slot and it stays in gear.
 var manual := false                    # parked: automatic is the default again (G on keyboard toggles)
@@ -106,6 +123,9 @@ func _ready() -> void:
 	audio = CarAudio.new()
 	audio.car = self
 	add_child(audio)
+	var tfx := TyreFx.new()
+	tfx.car = self
+	add_child(tfx)
 
 
 ## The moving body (sprung, pitched and rolled), for cameras that ride on it.
@@ -333,6 +353,12 @@ func _physics_process(dt: float) -> void:
 		var rate := 14.0 if absf(shaped) > absf(_steer_s) else 18.0
 		_steer_s = move_toward(_steer_s, shaped, rate * dt)
 		steer = _steer_s
+
+	if Input.is_action_just_pressed("toggle_physics"):
+		real_physics = not real_physics
+	if real_physics:
+		_tyre_physics(dt, throttle, brake, steer, drift, hb)
+		return
 
 	var fwd := Vector2(-sin(heading), -cos(heading))
 	var right := Vector2(cos(heading), -sin(heading))
@@ -734,3 +760,179 @@ func _manual_drive(f: float, throttle: float, brake: float, flying: bool, dt: fl
 	if brake > 0.0:
 		f = move_toward(f, 0.0, brake * brake_force * dt)
 	return f
+
+
+# ---------------------------------------------------------------- tyre model
+
+## Pacejka-style tyre: grip climbs to a peak around 10-12 deg of slip, then eases off to
+## `slide_hold` of the peak when fully sideways. Returns the force factor for a slip angle.
+func _tyre(alpha: float) -> float:
+	var x := atan(9.0 * absf(alpha))
+	var y := sin(1.42 * x)
+	if absf(alpha) > 0.2:   # past the peak: settle at slide_hold rather than dropping off a cliff
+		y = lerpf(y, slide_hold, smoothstep(0.2, 0.7, absf(alpha)))
+	return y * signf(alpha)
+
+
+func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift: float, hb: float) -> void:
+	var flying := airborne and air_time > 0.08
+	var fwd := Vector2(-sin(heading), -cos(heading))
+	var left := Vector2(-cos(heading), sin(heading))
+	var u := vel.dot(fwd)          # forward speed
+	var v := vel.dot(left)         # sideways speed (+ left)
+	var r := yaw_rate              # + = turning left
+	var spd := vel.length()
+	# --- the driver's inputs
+	var stab := throttle > 0.6 and _thr_last < 0.3
+	_thr_last = throttle
+	_kick_t = maxf(_kick_t - dt, 0.0)
+	if stab and absf(steer) > 0.3 and u > 6.0 and not ai:
+		_kick_t = 0.26 * kick     # clutch kick: the rear lets go for a moment
+	# steering lock shrinks with speed (calm on the straights), but opens up when you're sideways
+	# so you can always catch it
+	var beta := atan2(v, maxf(absf(u), 1.0))                 # body slip angle (+ = sliding left... nose right of travel)
+	var lock := lerpf(max_lock, 0.1, clampf(spd / 26.0, 0.0, 1.0)) + absf(beta) * 0.9
+	var delta := steer * minf(lock, 0.7)
+	if not ai and spd > 5.0:   # countersteer help: the front wheels lean into the slide a little on their own
+		delta += -beta * assist * smoothstep(0.08, 0.35, absf(beta)) * (1.0 - 0.6 * absf(steer))
+	delta = clampf(delta, -0.75, 0.75)
+	var steps := 4
+	var h := dt / steps
+	var m := 1150.0
+	var iz := 1650.0
+	var L := WB_A + WB_B
+	var rs_acc := 0.0
+	var fs_acc := 0.0
+	for _i in steps:
+		var ue := maxf(absf(u), 3.0)
+		# weight: braking loads the nose, power loads the tail
+		var fz_f := m * G * WB_B / L - m * _ax * CG_H / L
+		var fz_r := m * G * WB_A / L + m * _ax * CG_H / L
+		fz_f = maxf(fz_f, 1500.0)
+		fz_r = maxf(fz_r, 1500.0)
+		var grip_k := mu
+		if drift != 0.0:   # the old drift stick still loosens the rear a bit
+			grip_k *= 1.0
+		# --- longitudinal: rear-wheel drive, engine power, brakes, engine braking, drag
+		var drive := 0.0
+		if not flying:
+			if u > -0.5 or brake <= 0.05:
+				drive = throttle * minf(accel * 0.82, power / maxf(absf(u), 4.0)) * m
+			if brake > 0.05:
+				if u > 0.6:
+					drive -= brake * brake_force * m * 0.42         # rear share of the brakes
+				else:
+					drive = -brake * accel * 0.6 * m                 # reverse
+			if throttle < 0.1 and u > 0.5:
+				drive -= engine_brake * m * 0.8 * (1.0 - throttle)
+			drive *= 1.0 + 0.35 * (1.0 if _kick_t > 0.0 else 0.0)
+		var rear_max := mu * 1.05 * fz_r
+		var spin := 0.0
+		if absf(drive) > rear_max:   # more torque than the tyres can take: wheelspin
+			spin = clampf((absf(drive) - rear_max) / rear_max, 0.0, 1.0)
+			drive = signf(drive) * rear_max * (1.0 - 0.1 * spin)
+		if hb > 0.0 and absf(u) > 0.5:   # handbrake: the rears lock and drag
+			drive = lerpf(drive, -signf(u) * rear_max * 0.42, hb)
+		# the rear's grip circle: what's left for cornering after drive/brake/lock
+		var use := clampf(absf(drive) / rear_max, 0.0, 1.0)
+		var lat_r := rear_max * (1.0 - 0.42 * use * use)      # the grip circle, softened so the gas alone stays tidy
+		lat_r *= 1.0 - 0.3 * spin                             # spinning tyres hold less sideways
+		# deep in a slide the rears find their feet again, so it flows out instead of crabbing
+		lat_r *= 1.0 + 0.7 * smoothstep(0.5, 1.1, absf(beta)) * (1.0 - hb)
+		lat_r *= 1.0 - 0.65 * hb
+		if _kick_t > 0.0:
+			lat_r *= 0.58
+		lat_r = maxf(lat_r, rear_max * 0.12)
+		var front_brake := brake * brake_force * m * 0.58 if (brake > 0.05 and u > 0.6) else 0.0
+		# the fronts let go a touch before the rears (stable at the limit); power, the clutch kick,
+		# lifting off or the handbrake is what brings the tail round
+		var lat_f := sqrt(maxf(pow(mu * 0.93 * fz_f, 2.0) - front_brake * front_brake, 0.0))
+		# slip angles and lateral forces
+		var a_f := atan2(v + WB_A * r, ue) - delta * signf(u + 0.01)
+		var a_r := atan2(v - WB_B * r, ue)
+		var fy_f := -lat_f * _tyre(a_f)
+		var fy_r := -lat_r * _tyre(a_r)
+		if flying:
+			fy_f = 0.0
+			fy_r = 0.0
+			drive = 0.0
+			front_brake = 0.0
+		var fx := drive - front_brake * signf(u) - (0.4 + 0.0028 * u * u) * m * signf(u) - 2.0 * u
+		# slope: uphill slows you, downhill pulls
+		if not flying:
+			var gs := Terrain.slope(position.x, position.z)
+			fx -= SLOPE_PULL * clampf(gs.dot(fwd), -0.6, 0.6) * m
+		var du := (fx - fy_f * sin(delta)) / m + v * r
+		var dv := (fy_r + fy_f * cos(delta)) / m - u * r
+		var dr := (WB_A * fy_f * cos(delta) - WB_B * fy_r) / iz
+		# keep it a fun car on a thumbstick: past ~45 deg the car resists spinning round
+		# (not with the handbrake up), and yaw is lightly damped
+		if absf(beta) > 0.75 and hb < 0.3:
+			dr += -signf(r) * (absf(beta) - 0.75) * 6.0 * absf(r)
+		if hb > 0.0:   # handbrake turn: steer swings the tail, harder with speed
+			dr += steer * hb * 2.6 * smoothstep(3.0, 13.0, spd)
+		if flying:
+			dr = -r * 0.5
+			du = (-(0.4 + 0.0028 * u * u) * signf(u))
+			dv = 0.0
+		_ax = lerpf(_ax, du - v * r, 1.0 - exp(-8.0 * h))
+		var sp0 := sqrt(u * u + v * v)
+		u += du * h
+		v += dv * h
+		# a slide keeps its momentum: give back part of the speed the tyres scrubbed sideways
+		if not flying and absf(beta) > 0.12 and sp0 > 3.0:
+			var sp1 := sqrt(u * u + v * v)
+			if sp1 < sp0 and sp1 > 0.1:
+				var keep := (sp0 - sp1) * 0.7 * smoothstep(0.12, 0.35, absf(beta))
+				u *= (sp1 + keep) / sp1
+				v *= (sp1 + keep) / sp1
+		r += dr * h
+		# low speed: blend to plain geometry so the car turns on its wheels, never slides about
+		var kin := clampf(1.0 - (sqrt(u * u + v * v) - 1.5) / 3.0, 0.0, 1.0)
+		if kin > 0.0 and not flying:
+			r = lerpf(r, u * tan(delta) / L, kin)
+			v = lerpf(v, 0.0, kin)
+		u = clampf(u, -reverse_max, max_speed + 2.0)
+		rs_acc += absf(v - WB_B * r) + spin * 6.0 + (hb * absf(u) * 0.6)
+		fs_acc += absf(v + WB_A * r - u * tan(delta)) * 0.5 + (front_brake / m) * 0.15
+	rear_slip = rs_acc / steps if not flying else 0.0
+	front_slip = fs_acc / steps if not flying else 0.0
+	wheelspin = clampf(rear_slip / 10.0, 0.0, 1.0)
+	yaw_rate = r
+	vel = fwd * u + left * v
+	heading += yaw_rate * dt
+	position += Vector3(vel.x, 0.0, vel.y) * dt
+	if absf(position.x) > 600.0 or position.z < -1080.0 or position.z > 420.0:
+		place(reset_hook.call() if reset_hook.is_valid() else _spawn)
+		return
+	# --- what the rest of the game reads
+	throttle_in = throttle
+	speed = u
+	slip = -v
+	slide_angle = atan2(-v, maxf(absf(u), 2.0))
+	drift_amount = lerpf(drift_amount, clampf((absf(slide_angle) - 0.08) / 0.4, 0.0, 1.0), 1.0 - exp(-6.0 * dt))
+	load_shift = lerpf(load_shift, clampf(-_ax / 9.0, -1.0, 1.0), 1.0 - exp(-7.0 * dt))
+	steer_gain = maxf(absf(u), 1.0) * tan(lerpf(max_lock, 0.1, clampf(spd / 26.0, 0.0, 1.0))) / (WB_A + WB_B)
+	align_yaw = 0.0
+	_vertical(dt, absf(u))
+	if absf(u) > 10.0 and (absf(v) > 1.2 or drift_amount > 0.4):
+		heat += dt * 0.3 * clampf(absf(v) / 4.0 + drift_amount, 0.5, 1.8)
+	else:
+		heat -= dt * 0.04
+	heat = clampf(heat, 0.0, 1.0)
+	if heat >= 1.0:
+		heat = 0.35
+		heat_maxed.emit()
+	_animate(dt, delta / 0.42, u, -v)
+
+
+func rear_wheels() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for w in _wheels:
+		if not _front.has(w):
+			out.append(w)
+	return out
+
+
+func front_wheels() -> Array[Node3D]:
+	return _front

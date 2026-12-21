@@ -330,7 +330,7 @@ func _on_food_stage(stage: int) -> void:
 
 ## The order just got wrecked: food across the screen, a jolt, and somebody on the radio noticed.
 func _on_food_burst(kind: String) -> void:
-	_splat.launch(_food.burst_pieces(), _food.position + _food.size * 0.5, kind, 22)
+	_splat.launch(_food.burst_pieces(), _food.position + _food.size * 0.5 * _food.scale, kind, 22)
 	_cam.shake(0.7)
 	if kind == "ramen":
 		_codec.interrupt("general", "...Kid. Was that the RAMEN?")
@@ -897,7 +897,8 @@ func _hud() -> void:
 	_codec = Codec.new()
 	layer.add_child(_codec)
 	_food = FoodBox.new()
-	_food.position = Vector2(6, 92)
+	_food.position = Vector2(6, 118)
+	_food.scale = Vector2(0.8, 0.8)   # a touch smaller: the codec sits up top now
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):
 			_food.kind = a.substr(7)
