@@ -30,7 +30,9 @@ func _ready() -> void:
 	_axis("steer_right", JOY_AXIS_LEFT_X, 1.0)
 	# Inertial Drift style: the right stick swings the car's tail.
 	_keys("drift_left", [KEY_Z, KEY_J])
+	_axis("drift_left", JOY_AXIS_RIGHT_X, -1.0)
 	_keys("drift_right", [KEY_X, KEY_L])
+	_axis("drift_right", JOY_AXIS_RIGHT_X, 1.0)
 	_keys("reset", [KEY_R])
 	_keys("next_car", [KEY_C])
 	_keys("cam_mode", [KEY_V])
@@ -60,7 +62,7 @@ func _ready() -> void:
 	_keys("dbg_post", [KEY_4])
 	_keys("cycle_res", [KEY_F2])
 	# the gear stick is the right stick; click it for neutral. Keyboard: Q / E shift down / up, G auto/manual
-	_button("shift_neutral", JOY_BUTTON_RIGHT_STICK)
+	_button("cycle_res", JOY_BUTTON_RIGHT_STICK)
 	_keys("shift_neutral", [KEY_N])
 	_keys("shift_up", [KEY_E])
 	_keys("shift_down", [KEY_Q])

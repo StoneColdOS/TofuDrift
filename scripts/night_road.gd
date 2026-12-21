@@ -968,7 +968,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad◀ job board  RS gear stick (click = N)  Y reset  X car  B camera  hold RB radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P job board  Q/E gears  G auto/manual  Z/X extra angle  R reset  C car  V camera  TAB showroom  hold SHIFT radio  F3 perf"
+	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad◀ job board  RS extra angle  Y reset  X car  B camera  hold RB radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P job board  Z/X extra angle  R reset  C car  V camera  TAB showroom  hold SHIFT radio  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

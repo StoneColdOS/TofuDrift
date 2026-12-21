@@ -59,7 +59,7 @@ var _thr_last := 0.0
 var handbrake := 0.0                   # 0..1: rear wheels locked
 ## Manual gearbox: an H-pattern on the right stick (1 3 5 across the top, 2 4 R along the
 ## bottom, click the stick for neutral). Flick into a slot and it stays in gear.
-var manual := true
+var manual := false                    # parked: automatic is the default again (G on keyboard toggles)
 var gear := 1                          # -1 reverse, 0 neutral, 1..5
 var rpm := 900.0
 var shift_stick := Vector2.ZERO        # where the right stick is (for the shifter on the HUD)
