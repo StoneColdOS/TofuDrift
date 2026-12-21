@@ -117,3 +117,24 @@ func steer(from: Vector3, ahead := 30.0) -> Array:
 		walked += _flat(pos[p], pos[nxt])
 		p = nxt
 	return [pos[p], total]
+
+
+## The route itself, for the map: points from `from` along the best way to the goal (up to `max_m`).
+func path(from: Vector3, max_m := 600.0) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	if not _built or dist.is_empty():
+		return out
+	out.append(from)
+	var p := nearest(from)
+	var walked := 0.0
+	while walked < max_m:
+		out.append(pos[p])
+		var nxt := -1
+		for e in links[p]:
+			if dist[e[0]] < dist[p] - 0.01 and (nxt == -1 or dist[e[0]] < dist[nxt]):
+				nxt = e[0]
+		if nxt == -1:
+			break
+		walked += _flat(pos[p], pos[nxt])
+		p = nxt
+	return out

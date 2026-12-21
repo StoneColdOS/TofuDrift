@@ -55,6 +55,10 @@ var ai_drift := 0.0
 var _spawn := Transform3D.IDENTITY
 var _auto := 0.0                       # how far into an automatic drift we are (0..1)
 var _steer_s := 0.0                    # smoothed steering (the wheel turns, it doesn't teleport)
+var _thr_last := 0.0
+var _power_slide := false             # this slide was started with the pedal
+var _punch := 0.0                      # a stab of throttle mid-corner: extra shove for a moment
+@export var engine_brake := 4.5        # m/s^2 when you're off the pedal (no long coasting)
 ## Weight transfer, -1..1: + = load on the nose (braking), - = load on the tail (throttle).
 ## It decides which end grips: a loaded nose bites into corners, a light tail lets go.
 var load_shift := 0.0
@@ -317,16 +321,27 @@ func _physics_process(dt: float) -> void:
 	var f := vel.dot(fwd)
 	var l := vel.dot(right)
 
+	var stab := throttle > 0.6 and _thr_last < 0.3            # foot goes down
+	_thr_last = throttle
+	_punch = maxf(_punch - dt * 1.6, 0.0)
 	if auto_drift and not ai:
-		var fast := clampf((f - 18.0) / 10.0, 0.0, 1.0)          # nothing below ~65 km/h: normal corners stay grippy
-		if brake > 0.5 and absf(steer) > 0.35 and f > 14.0:
-			_auto = 0.85                                        # brake-tap entry: a gentle kick of the tail
-		elif absf(steer) > 0.85 and fast > 0.0:
-			_auto = move_toward(_auto, 0.7, dt * 1.0 * fast)     # really flicked hard into a corner at speed
+		# Pedal drifting: turning, then stamp on the gas, and the tail steps out and the car
+		# fires off the way the nose points. Keep your foot in to hold the slide, lift to grip up.
+		if stab and absf(steer) > 0.35 and f > 7.0 and not airborne:
+			_auto = clampf(0.55 + absf(steer) * 0.45, 0.0, 1.0)
+			_punch = 1.0
+			_power_slide = true
+			yaw_rate += signf(steer) * 1.8                      # the rear kicks round
+		elif brake > 0.5 and absf(steer) > 0.35 and f > 14.0:
+			_auto = 0.85                                        # brake-tap entry still works
+		elif throttle > 0.5 and absf(steer) > 0.2:
+			_auto = move_toward(_auto, 0.0, dt * 0.35)          # on the gas and steering: the slide holds
 		else:
-			_auto = move_toward(_auto, 0.0, dt * (1.2 if absf(steer) > 0.2 else 4.0))   # holds while you keep steering
+			_auto = move_toward(_auto, 0.0, dt * (2.5 if throttle < 0.2 else 1.2))   # lift and it grips back up
 		# the slide follows your steering: keep turning to hold it, counter-steer to catch it
-		drift = clampf(drift + steer * _auto * 0.22, -1.0, 1.0)
+		if _auto < 0.1:
+			_power_slide = false
+		drift = clampf(drift + steer * _auto * (0.95 if _power_slide else 0.22), -1.0, 1.0)
 
 	var flying := airborne and air_time > 0.08
 	if flying:
@@ -335,7 +350,9 @@ func _physics_process(dt: float) -> void:
 	else:
 		var g := Terrain.slope(position.x, position.z)
 		f -= SLOPE_PULL * clampf(g.dot(fwd), -0.6, 0.6) * dt   # uphill slows you, downhill pulls
-	f += throttle * accel * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
+	f += throttle * accel * (1.0 + 0.8 * _punch) * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
+	if not flying and f > 0.0:
+		f = move_toward(f, 0.0, engine_brake * (1.0 - throttle) * clampf(f / 3.0, 0.0, 1.0) * dt)   # engine braking
 	if brake > 0.0:
 		if f > 0.5:
 			f = move_toward(f, 0.0, brake * brake_force * dt)
@@ -357,13 +374,14 @@ func _physics_process(dt: float) -> void:
 		var g := lerpf(grip, drift_grip, drift_amount) * tyre
 		g *= 1.0 - 0.05 * clampf(load_shift, 0.0, 1.0)   # light tail under braking slides more freely
 		if drift_amount > 0.25:
-			g *= 1.0 - 0.2 * throttle * drift_amount     # power holds the slide (wheelspin)
+			g *= 1.0 - 0.3 * throttle * drift_amount     # power holds the slide (wheelspin)
+		g *= 1.0 - 0.55 * _punch * throttle             # the stab breaks the rear loose for a moment
 		var l0 := l
 		l = move_toward(l, 0.0, g * dt)
 		# momentum carries through: part of the sideways speed the tyres scrub off comes back as
 		# forward speed, so a drift flows through the corner instead of bogging down
 		if f > 1.0:
-			f = minf(f + absf(l0 - l) * 0.55, max_speed)
+			f = minf(f + absf(l0 - l) * (0.55 * smoothstep(0.1, 0.4, drift_amount) + 0.25 * throttle * _punch), max_speed)   # only slides carry speed
 
 	var speed_factor := clampf(absf(f) / 10.0, 0.0, 1.0) * (1.0 if f >= 0.0 else -1.0)
 	# steering calms down at high speed (stable on the straights), and bites harder with weight

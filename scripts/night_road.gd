@@ -897,6 +897,12 @@ func _hud() -> void:
 	_delivery.hazards = _hazards
 	add_child(_delivery)
 	_delivery.build(layer)
+	var gps := GpsMap.new()
+	gps.world = self
+	gps.car = car
+	gps.delivery = _delivery
+	layer.add_child(gps)
+	gps.build()
 	var station := GasStation.new()
 	station.world = self
 	add_child(station)
@@ -922,7 +928,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (flick hard or tap LT in a turn to drift)  RT gas  LT brake  RS extra angle  Y reset  X car  B camera  START radio  L3 perf\nkeys: arrows/WASD (tap S in a turn to drift)  Z/X extra angle  R reset  C car  V camera  TAB showroom  M radio  F3 perf"
+	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  RS extra angle  Y reset  X car  B camera  START radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  Z/X extra angle  R reset  C car  V camera  TAB showroom  M radio  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

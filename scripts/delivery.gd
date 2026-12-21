@@ -148,6 +148,9 @@ func _process(dt: float) -> void:
 func _go_pickup() -> void:
 	state = State.PICKUP   # "cruising": the shop ring waits quietly for whenever you want work
 	_set_target(_shop_zone, "the tofu shop", Color(1.0, 0.65, 0.3))
+	if _route.pos.is_empty():
+		_route.build(world.roads)
+	_route.aim(target)                    # the map shows the way back to the shop too
 	food.clear()
 	food.visible = false
 
@@ -383,3 +386,15 @@ func _update_hud(dt: float) -> void:
 		_card_t -= dt
 		if _card_t <= 0.0:
 			_card.visible = false
+
+
+## For the map: the road route from the car toward the current target, and the houses.
+func route_path(max_m := 600.0) -> PackedVector3Array:
+	return _route.path(car.position, max_m)
+
+
+func house_spots() -> Array:
+	var out := []
+	for h in _houses:
+		out.append(h["origin"])
+	return out
