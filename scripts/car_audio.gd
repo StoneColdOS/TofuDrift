@@ -1,5 +1,5 @@
 ## The car's sound: a 4-cylinder engine (two synthesized loops, on and off throttle, pitched by
-## a simple 5-speed gearbox model) and the radio playing jungle. M / Start turns the radio off and on.
+## a simple 5-speed gearbox model) and the radio. M / Start flips stations: airy jungle -> jungle -> off.
 class_name CarAudio
 extends Node
 
@@ -12,7 +12,9 @@ var car: Car
 var _on: AudioStreamPlayer
 var _off: AudioStreamPlayer
 var _radio: AudioStreamPlayer
-var _radio_on := true
+const STATIONS := ["res://assets/audio/jungle_airy.ogg", "res://assets/audio/jungle.ogg"]
+const STATION_DB := [-7.0, -9.0]           # the airy one is mixed quieter (more dynamics)
+var _station := 0                          # index into STATIONS, or STATIONS.size() for off
 var _gear := 0
 var _rpm := IDLE
 var _shift_t := 0.0                          # brief throttle cut while changing gear
@@ -22,13 +24,10 @@ func _ready() -> void:
 	_on = _loop("res://assets/audio/engine_on.wav")
 	_off = _loop("res://assets/audio/engine_off.wav")
 	_radio = AudioStreamPlayer.new()
-	var m: AudioStreamOggVorbis = load("res://assets/audio/jungle.ogg")
-	m.loop = true
-	_radio.stream = m
-	_radio.volume_db = -9.0
 	add_child(_radio)
-	if "--mute" not in OS.get_cmdline_user_args():
-		_radio.play()
+	if "--mute" in OS.get_cmdline_user_args():
+		_station = STATIONS.size()
+	_tune()
 	_on.play()
 	_off.play()
 
@@ -44,14 +43,21 @@ func _loop(path: String) -> AudioStreamPlayer:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("radio"):
-		_radio_on = not _radio_on
-		var tw := create_tween()
-		if _radio_on:
-			if not _radio.playing:
-				_radio.play()
-			tw.tween_property(_radio, "volume_db", -9.0, 0.4)
-		else:
-			tw.tween_property(_radio, "volume_db", -60.0, 0.4)
+		_station = (_station + 1) % (STATIONS.size() + 1)
+		_tune()
+
+
+## Switch to the current station (or silence), with a quick dip so it doesn't cut hard.
+func _tune() -> void:
+	if _station >= STATIONS.size():
+		create_tween().tween_property(_radio, "volume_db", -60.0, 0.3)
+		return
+	var m: AudioStreamOggVorbis = load(STATIONS[_station])
+	m.loop = true
+	_radio.stream = m
+	_radio.volume_db = -30.0
+	_radio.play()
+	create_tween().tween_property(_radio, "volume_db", STATION_DB[_station], 0.6)
 
 
 func _process(dt: float) -> void:
