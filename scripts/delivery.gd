@@ -24,7 +24,17 @@ const HOUSES := [
 	["farm", Vector3(-120, 0, 210), -1.0, 2, "Takeda"],
 	["farm", Vector3(-235, 0, 236), 1.0, 0, "Ogawa"],
 	["summit", Vector3(15, 0, -792), -1.0, 0, "Hoshizora Inn"],
+	["summit", Vector3(-30, 0, -778), 1.0, 2, "Kimura"],
+	["summit", Vector3(62, 0, -786), 1.0, 1, "Fujita"],
+	["pass", Vector3(-110, 0, -705), 1.0, 0, "Saito"],
+	["river", Vector3(273, 0, -392), 1.0, 2, "Ueda"],
+	["river", Vector3(261, 0, -462), 1.0, 1, "Okada"],
+	["river", Vector3(250, 0, -515), -1.0, 0, "Endo"],
 ]
+## Which town each house belongs to (by name); anything not listed is out in the country.
+const TOWN_OF := {"Kuroda": "Akiyama", "Sato": "Akiyama", "Ishikawa": "Akiyama", "Mori": "Akiyama",
+	"Hoshizora Inn": "Hoshizora", "Kimura": "Hoshizora", "Fujita": "Hoshizora", "Saito": "Hoshizora",
+	"Nakano": "Kawabe", "Ueda": "Kawabe", "Okada": "Kawabe", "Endo": "Kawabe"}
 const APRON := 3.0          # forecourt between road edge and house front
 const ZONE_R := 4.2         # stop inside this radius (generous: it's a handoff, not parking)...
 const STOP_SPEED := 2.0     # ...below this speed (m/s)...
@@ -47,14 +57,13 @@ var codec           # Codec
 var hazards: Hazards
 
 var state := State.PICKUP
-var target := Vector3.ZERO      # zone centre on the ground
+const NOWHERE := Vector3(100000, 0, 100000)
+var target := NOWHERE           # zone centre on the ground (NOWHERE while you're free)
 var target_name := ""
 var tips := 0
 var delivered := 0
 
-var _shop_zone := Vector3.ZERO
 var _houses: Array = []         # {zone, i, name}
-var _house_idx := -1
 var _kinds := ["ramen", "bento", "takoyaki", "tofu", "drinks", "gyoza", "dessert", "onigiri", "sushi", "karaage", "dango"]
 var _last_kind := ""
 var _forced := ""
@@ -77,7 +86,6 @@ var _route_t := 0.0
 
 
 func build(layer: CanvasLayer) -> void:
-	_shop_zone = world.zone_at(world.shop_road, world.shop_i, -1.0)
 	for h in HOUSES:
 		_place_house(h)
 	_beam = _make_beam()
@@ -85,7 +93,10 @@ func build(layer: CanvasLayer) -> void:
 	_ring = _make_ring()
 	add_child(_ring)
 	_hud(layer)
-	_go_pickup()
+	_phone_ui(layer)
+	food.clear()
+	food.visible = false
+	_refresh_offers()
 
 
 func _place_house(h: Array) -> void:
@@ -129,65 +140,141 @@ func _process(dt: float) -> void:
 	if car == null:
 		return
 	_t += dt
-	var d := Vector2(car.position.x - target.x, car.position.z - target.z).length()
-	var slow := car.vel.length() < STOP_SPEED
-	if d < ZONE_R and slow:
-		_hold += dt
-		if _hold >= HOLD:
+	_offers_t -= dt
+	if _offers_t <= 0.0 or _offers.size() < OFFERS:
+		_refresh_offers()
+	_phone_input()
+	if not job.is_empty():
+		var d := Vector2(car.position.x - target.x, car.position.z - target.z).length()
+		var slow := car.vel.length() < STOP_SPEED
+		if d < ZONE_R and slow:
+			_hold += dt
+			if _hold >= HOLD:
+				_hold = 0.0
+				_arrive()
+		else:
 			_hold = 0.0
-			if state == State.PICKUP:
-				_pick_up()
-			else:
-				_deliver()
-	else:
-		_hold = 0.0
 	_update_hud(dt)
+	_update_phone()
 	# beam and ring pulse
 	var pulse := 0.75 + 0.25 * sin(_t * 4.0)
 	_beam.scale = Vector3(1, 1, 1) * (0.9 + 0.1 * pulse)
 	(_ring.material_override as StandardMaterial3D).albedo_color.a = 0.35 + 0.35 * pulse + (0.3 if _hold > 0.0 else 0.0)
 
 
-func _go_pickup() -> void:
-	state = State.PICKUP   # "cruising": the shop ring waits quietly for whenever you want work
-	_set_target(_shop_zone, "the tofu shop", Color(1.0, 0.65, 0.3))
-	if _route.pos.is_empty():
-		_route.build(world.roads)
-	_route.aim(target)                    # the map shows the way back to the shop too
+# ---------------------------------------------------------------- jobs
+
+## What each kitchen cooks.
+const MENUS := {"Tofu Shop": ["tofu", "bento", "onigiri", "dango", "drinks"],
+	"Hoshizora Ramen": ["ramen", "gyoza", "karaage", "drinks"],
+	"Kawabe Takoyaki": ["takoyaki", "sushi", "dessert", "karaage"]}
+const OFFERS := 4
+const KIND_LABEL := {"food": "FOOD", "grocery": "GROCERY", "parcel": "PARCEL"}
+
+var job := {}                     # the job you're on (empty: free to cruise)
+var _stop := 0                    # which pickup stop is next
+var _offers: Array = []
+var _offers_t := 0.0
+var _sel := 0
+var _phone_open := false
+var _phone: PanelContainer
+var _phone_text: RichTextLabel
+
+
+func _shops(role: String) -> Array:
+	return world.shop_spots.filter(func(sp): return sp["role"] == role)
+
+
+func _house_town(h: Dictionary) -> String:
+	return TOWN_OF.get(h["name"], "the hills")
+
+
+func _where(h: Dictionary) -> String:
+	return h["name"] if h["name"].ends_with("Inn") else "%s house" % h["name"]
+
+
+func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _make_offer() -> Dictionary:
+	var roll := randf()
+	var h: Dictionary = _houses[randi() % _houses.size()]
+	if roll < 0.45:
+		var kitchens := _shops("food")
+		var sp: Dictionary = kitchens[randi() % kitchens.size()]
+		var menu: Array = MENUS.get(sp["name"], _kinds)
+		var kind: String = menu[randi() % menu.size()]
+		var dist := _flat(sp["zone"], h["zone"]) * 1.3
+		return {"type": "food", "kind": kind, "stops": [sp], "drop": h, "dist": dist,
+			"pay": int(round((BASE_TIP[kind] + dist * 0.35) / 10.0)) * 10,
+			"title": "%s from %s" % [kind.capitalize(), sp["name"]]}
+	elif roll < 0.75:
+		var stores := _shops("grocery")
+		stores.shuffle()
+		var n := mini(2 + randi() % 2, stores.size())
+		var first: Dictionary = stores[0]
+		stores.sort_custom(func(x, y): return _flat(x["zone"], first["zone"]) < _flat(y["zone"], first["zone"]))
+		var stops := stores.slice(0, n)
+		if randf() < 0.4 and n > 1:   # now and then one of the stops is over in another town
+			var far := _shops("grocery").filter(func(x): return x["town"] != first["town"])
+			if not far.is_empty():
+				stops[n - 1] = far[randi() % far.size()]
+		var dist := 0.0
+		for k in range(1, stops.size()):
+			dist += _flat(stops[k - 1]["zone"], stops[k]["zone"]) * 1.3
+		dist += _flat(stops[stops.size() - 1]["zone"], h["zone"]) * 1.3
+		return {"type": "grocery", "stops": stops, "drop": h, "dist": dist,
+			"pay": int(round((150 * stops.size() + dist * 0.3) / 10.0)) * 10,
+			"title": "Grocery run: %d stops" % stops.size()}
+	var posts := _shops("post")
+	var po: Dictionary = posts[randi() % posts.size()]
+	var away := _houses.filter(func(x): return _house_town(x) != po["town"])
+	if not away.is_empty():
+		h = away[randi() % away.size()]
+	var pd := _flat(po["zone"], h["zone"]) * 1.3
+	return {"type": "parcel", "stops": [po], "drop": h, "dist": pd,
+		"pay": int(round((150 + pd * 0.55) / 10.0)) * 10,
+		"title": "Parcel from %s" % po["name"]}
+
+
+func _refresh_offers() -> void:
+	_offers_t = 75.0
+	while _offers.size() < OFFERS:
+		_offers.append(_make_offer())
+	if _offers_t > 0.0 and randf() < 0.5 and job.is_empty() and not _phone_open:
+		_offers[randi() % _offers.size()] = _make_offer()   # the board turns over now and then
+
+
+func _accept(o: Dictionary) -> void:
+	job = o
+	_stop = 0
+	_offers.erase(o)
+	_t = 0.0
 	food.clear()
 	food.visible = false
+	_go_to_stop()
+	var who := "general" if randf() < 0.5 else "captain"
+	match o["type"]:
+		"food":
+			var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it.",
+				"sushi": " The fish slides off the rice.", "dango": " Skewers roll."}.get(o["kind"], "")
+			codec.interrupt(who, "%s is up at %s, for the %s.%s" % [String(o["kind"]).capitalize(), o["stops"][0]["name"], _where(o["drop"]), warn])
+		"grocery":
+			codec.interrupt(who, "Shopping list for the %s. %d stops. Don't forget the eggs." % [_where(o["drop"]), o["stops"].size()])
+		"parcel":
+			codec.interrupt(who, "Parcel at %s, going to %s. Long way. Pays well." % [o["stops"][0]["name"], _house_town(o["drop"])])
 
 
-## Start already carrying (demo captures with --food=...).
-func start_carrying(kind: String) -> void:
-	_forced = kind
-	_pick_up()
+func _go_to_stop() -> void:
+	state = State.PICKUP
+	var sp: Dictionary = job["stops"][_stop]
+	var verb: String = {"food": "PICK UP at", "grocery": "SHOP at", "parcel": "COLLECT at"}[job["type"]]
+	_set_target(sp["zone"], "%s %s" % [verb, sp["name"]], Color(1.0, 0.65, 0.3))
+	_aim()
 
 
-func _pick_up() -> void:
-	# anything can come up: random every time, just never the same thing twice in a row
-	var kind: String = _kinds[randi() % _kinds.size()]
-	while kind == _last_kind and _kinds.size() > 1:
-		kind = _kinds[randi() % _kinds.size()]
-	if _forced != "":
-		kind = _forced
-		_forced = ""
-	_last_kind = kind
-	_orders += 1
-	if car.audio:
-		car.audio.play("window", -8.0)       # window down, bag in, window up
-	food.new_order(kind)
-	food.visible = true
-	# a house that isn't right next door and isn't the last one
-	var options := []
-	for k in _houses.size():
-		if k != _house_idx:
-			options.append(k)
-	_house_idx = options[randi() % options.size()]
-	var h: Dictionary = _houses[_house_idx]
-	state = State.DELIVER
-	var where := "the %s" % h["name"] if h["name"].ends_with("Inn") else "the %s house" % h["name"]
-	_set_target(h["zone"], where, Color(0.4, 0.85, 1.0))
+func _aim() -> void:
 	if _route.pos.is_empty():
 		_route.build(world.roads)
 	_route.aim(target)
@@ -195,39 +282,77 @@ func _pick_up() -> void:
 	var r := _route.steer(car.position)
 	_route_m = r[1]
 	_route_pt = r[0]
-	_t = 0.0
-	_par = _route_m * 1.15 / 12.0 + 20.0   # by road, with a little slack
-	var what: String = {"drinks": "Two teas", "dessert": "A strawberry cake", "tofu": "Silken tofu", "sushi": "A sushi board",
-		"onigiri": "Three onigiri", "karaage": "Karaage", "dango": "Dango"}.get(kind, kind.capitalize())
-	var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it.",
-		"sushi": " The fish slides off the rice.", "dango": " Skewers roll."}.get(kind, "")
-	codec.interrupt("general", "Order up. %s for %s.%s Don't keep them waiting." % [what, where, warn])
+
+
+## Pulled up at the current stop.
+func _arrive() -> void:
+	if car.audio:
+		car.audio.play("window", -8.0)       # window down, hand it over, window up
+	if state == State.PICKUP:
+		_stop += 1
+		if _stop < job["stops"].size():
+			_show_card("GOT IT  (%d / %d)" % [_stop, job["stops"].size()], Color(1.0, 0.75, 0.4))
+			_go_to_stop()
+			return
+		var h: Dictionary = job["drop"]
+		state = State.DELIVER
+		_set_target(h["zone"], "DELIVER to the %s" % _where(h), Color(0.4, 0.85, 1.0))
+		_aim()
+		_t = 0.0
+		_par = _route_m * 1.15 / 12.0 + 20.0
+		if job["type"] == "food":
+			food.new_order(job["kind"])
+			food.visible = true
+	else:
+		_deliver()
+
+
+## Start already carrying (demo captures with --food=...).
+func start_carrying(kind: String) -> void:
+	var o := _make_offer()
+	while o["type"] != "food":
+		o = _make_offer()
+	o["kind"] = kind
+	_accept(o)
+	_stop = job["stops"].size() - 1
+	state = State.PICKUP
+	_arrive()
 
 
 func _deliver() -> void:
-	var h: Dictionary = _houses[_house_idx]
-	var cond: int = food.stage
-	var base: int = BASE_TIP[food.kind]
-	var cond_tip := int(round(base * COND_MULT[cond]))
-	var speed_bonus := 0
-	if cond < 3:
+	var h: Dictionary = job["drop"]
+	var pay: int = job["pay"]
+	var head := "%s   %s" % [_where(h).to_upper(), KIND_LABEL[job["type"]]]
+	var lines := ""
+	var col := Color(0.6, 1.0, 0.7)
+	if job["type"] == "food":
+		var cond: int = food.stage
+		pay = int(round(pay * COND_MULT[cond] / 10.0)) * 10
+		var bonus := 0
+		if cond < 3:
+			var spare := clampf((_par - _t) / _par, -0.5, 0.5)
+			bonus = int(round(BASE_TIP[food.kind] * 0.4 * spare / 10.0)) * 10
+		pay = maxi(pay + bonus, 0)
+		var quotes: Array = REACTIONS[cond]
+		lines = "%s %s\n\"%s\"\n" % [food.kind.to_upper(), FoodBox.STAGES[cond], quotes[randi() % quotes.size()]]
+		if bonus != 0:
+			lines += "(%s¥%d %s)  " % ["+" if bonus > 0 else "", bonus, "quick" if bonus > 0 else "late"]
+		col = FoodBox.STAGE_COL[cond]
+	elif job["type"] == "grocery":
 		var spare := clampf((_par - _t) / _par, -0.5, 0.5)
-		speed_bonus = int(round(base * 0.4 * spare / 10.0)) * 10
-	var tip := maxi(cond_tip + speed_bonus, 0)
-	tips += tip
-	if car.audio:
-		car.audio.play("window", -8.0)
+		var bonus := int(round(pay * 0.3 * spare / 10.0)) * 10
+		pay += bonus
+		lines = "\"%s\"\n" % ["Everything's here. Even the eggs.", "You got the right milk!", "Thank you, I couldn't get out tonight."][randi() % 3]
+	else:
+		lines = "\"%s\"\n" % ["All the way from %s? Thank you." % job["stops"][0]["town"], "Finally. It's been weeks.", "...Is it ticking? It's fine."][randi() % 3]
+	tips += pay
 	delivered += 1
-	var lines: Array = REACTIONS[cond]
-	var quote: String = lines[randi() % lines.size()]
-	var bonus_txt := ""
-	if speed_bonus > 0:
-		bonus_txt = "  (+¥%d quick)" % speed_bonus
-	elif speed_bonus < 0:
-		bonus_txt = "  (¥%d late)" % speed_bonus
-	_show_card("%s   %s %s\n\"%s\"\nTip ¥%d%s" % [(h["name"] if h["name"].ends_with("Inn") else h["name"] + " house").to_upper(), food.kind.to_upper(), FoodBox.STAGES[cond], quote, tip, bonus_txt],
-		FoodBox.STAGE_COL[cond])
-	_go_pickup()
+	_show_card("%s\n%sPaid ¥%d" % [head, lines, pay], col)
+	job = {}
+	target = NOWHERE
+	state = State.PICKUP
+	food.clear()
+	food.visible = false
 
 
 func _set_target(p: Vector3, label: String, col: Color) -> void:
@@ -356,32 +481,103 @@ func _show_card(text: String, col: Color) -> void:
 
 func _update_hud(dt: float) -> void:
 	var m := int(distance_ahead())
-	var working := state == State.DELIVER
-	_beam.visible = working
-	_arrow.visible = working or m > 60
-	_tips_label.visible = delivered > 0
-	if not working:
-		_goal.text = "■ Tofu shop: stop on the ring to take an order" if m < 60 else ""
+	var on_job := not job.is_empty()
+	_beam.visible = on_job
+	_ring.visible = on_job
+	_arrow.visible = on_job
+	_tips_label.visible = true
+	if not on_job:
+		_goal.text = "▲ Jobs on your phone (D-pad up / P)" if not _phone_open else ""
 	else:
-		var left := int(ceil(_par - _t))
-		var clock := "%d:%02d" % [absi(left) / 60, absi(left) % 60]
-		_goal.text = "▶ DELIVER to %s   %d m   %s%s" % [target_name, m, "-" if left < 0 else "", clock]
+		var step := ""
+		if state == State.PICKUP and job["stops"].size() > 1:
+			step = " (%d/%d)" % [_stop + 1, job["stops"].size()]
+		_goal.text = "▶ %s%s   %d m" % [target_name, step, m]
+		if state == State.DELIVER and job["type"] != "parcel":
+			var left := int(ceil(_par - _t))
+			_goal.text += "   %s%d:%02d" % ["-" if left < 0 else "", absi(left) / 60, absi(left) % 60]
 	if _hold > 0.0:
-		_goal.text = ("Taking the order..." if not working else _goal.text + "   ■ hold...")
-	# arrow at the top: points along the route (a spot ~30 m ahead on the best roads), relative to
-	# where the car is facing; it swings round before a turn-off and points back if you overshoot
+		_goal.text += "   ■ hold..."
 	_route_t -= dt
-	if working and _route_t <= 0.0:
+	if on_job and _route_t <= 0.0:
 		_route_t = 0.15
 		var r := _route.steer(car.position)
 		_route_pt = r[0]
 		_route_m = r[1]
 	_arrow.col = Color(0.95, 0.66, 0.36) if state == State.PICKUP else Color(0.93, 0.9, 0.8)
-	_tips_label.text = "TIPS ¥%d   (%d delivered)" % [tips, delivered]
+	_tips_label.text = "¥%d   (%d jobs)" % [tips, delivered]
 	if _card_t > 0.0:
 		_card_t -= dt
 		if _card_t <= 0.0:
 			_card.visible = false
+
+
+# ---------------------------------------------------------------- the phone
+
+func _phone_ui(layer: CanvasLayer) -> void:
+	_phone = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.05, 0.05, 0.92)
+	sb.border_color = Color(0.55, 0.62, 0.5)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(5)
+	sb.set_content_margin_all(6)
+	_phone.add_theme_stylebox_override("panel", sb)
+	_phone_text = RichTextLabel.new()
+	_phone_text.bbcode_enabled = true
+	_phone_text.fit_content = true
+	_phone_text.scroll_active = false
+	_phone_text.custom_minimum_size = Vector2(210, 0)
+	_phone_text.add_theme_font_size_override("normal_font_size", 8)
+	_phone_text.add_theme_font_size_override("bold_font_size", 9)
+	_phone.add_child(_phone_text)
+	_phone.visible = false
+	layer.add_child(_phone)
+
+
+func _phone_input() -> void:
+	if Input.is_action_just_pressed("phone"):
+		_phone_open = not _phone_open
+		if car.audio:
+			car.audio.play("door", -26.0, 2.2)          # a little click
+	if not _phone_open:
+		return
+	if not job.is_empty():
+		if Input.is_action_just_pressed("phone_ok"):   # drop the job
+			job = {}
+			target = NOWHERE
+			food.clear()
+			food.visible = false
+			_phone_open = false
+		return
+	if Input.is_action_just_pressed("phone_next"):
+		_sel = (_sel + 1) % maxi(_offers.size(), 1)
+	if Input.is_action_just_pressed("phone_prev"):
+		_sel = (_sel - 1 + _offers.size()) % maxi(_offers.size(), 1)
+	if Input.is_action_just_pressed("phone_ok") and not _offers.is_empty():
+		_accept(_offers[clampi(_sel, 0, _offers.size() - 1)])
+		_phone_open = false
+
+
+func _update_phone() -> void:
+	_phone.visible = _phone_open
+	if not _phone_open:
+		return
+	var t := "[b][color=#c8d0b0]KAMI JOBS[/color][/b]   [color=#8a9078]%s[/color]\n" % ("on a job" if not job.is_empty() else "%d near you" % _offers.size())
+	if not job.is_empty():
+		t += "\n[color=#f0e0b0]%s[/color]\n%s\nPays about ¥%d\n\n[color=#c08060]▼ drop this job[/color]" % [job["title"], target_name, job["pay"]]
+	else:
+		for k in _offers.size():
+			var o: Dictionary = _offers[k]
+			var c := "#ffe6a8" if k == _sel else "#9aa088"
+			var mark := "▶ " if k == _sel else "   "
+			t += "[color=%s]%s%s  %s  ¥%d[/color]\n" % [c, mark, KIND_LABEL[o["type"]], o["title"], o["pay"]]
+			t += "[color=%s]      → %s, %s  ·  %.1f km[/color]\n" % [c, _where(o["drop"]), _house_town(o["drop"]), o["dist"] / 1000.0]
+		t += "\n[color=#8a9078]◀ ▶ choose   ▼ take it   ▲ close[/color]"
+	_phone_text.text = t
+	_phone.reset_size()
+	var w: float = get_viewport().get_visible_rect().size.x / InputSetup.ui_scale()
+	_phone.position = Vector2(w - _phone.size.x - 8.0, 70.0)
 
 
 ## For the map: the road route from the car toward the current target, and the houses.

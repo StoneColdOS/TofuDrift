@@ -580,8 +580,24 @@ func _pads() -> void:
 
 ## The late-night shops (placeholders until real models): neon sign, lit window, a vending machine.
 ## [road, near point, side]
-const SHOPS := [["main", Vector3(-8, 0, 0), -1.0], ["main", Vector3(72, 0, 0), -1.0],
-	["cross_e", Vector3(45, 0, -28), 1.0], ["river", Vector3(205, 0, -85), -1.0]]
+## Three towns: Akiyama (the village, home of the tofu shop), Hoshizora (the onsen town strung
+## along the summit road) and Kawabe (the riverside town on the river road's long straight).
+## Shops: [road, near point, side, name, role (food / grocery / post), town]
+const SHOPS := [
+	["main", Vector3(-8, 0, 0), -1.0, "KUMO MART", "grocery", "Akiyama"],
+	["main", Vector3(72, 0, 0), -1.0, "HANA MARKET", "grocery", "Akiyama"],
+	["cross_e", Vector3(45, 0, -28), 1.0, "YAMADA PHARMACY", "grocery", "Akiyama"],
+	["river", Vector3(205, 0, -85), -1.0, "RIVERSIDE LIQUOR", "grocery", "Akiyama"],
+	["cross_w", Vector3(-30, 0, -14), -1.0, "AKIYAMA POST", "post", "Akiyama"],
+	["summit", Vector3(-22, 0, -786), -1.0, "HOSHIZORA RAMEN", "food", "Hoshizora"],
+	["summit", Vector3(52, 0, -789), -1.0, "ONSEN MART", "grocery", "Hoshizora"],
+	["summit", Vector3(-46, 0, -766), 1.0, "SUMMIT POST", "post", "Hoshizora"],
+	["river", Vector3(268, 0, -408), -1.0, "KAWABE TAKOYAKI", "food", "Kawabe"],
+	["river", Vector3(263, 0, -443), -1.0, "KAWABE MARKET", "grocery", "Kawabe"],
+	["river", Vector3(258, 0, -478), -1.0, "KAWABE POST", "post", "Kawabe"],
+]
+## Everywhere you can pick something up: {name, role, town, zone}. The tofu shop is added first.
+var shop_spots: Array = []
 
 
 func _shops() -> void:
@@ -601,6 +617,18 @@ func _shops() -> void:
 		g.add_child(_box(Vector3(4.0, 0.75, 0.14), Vector3(0, 3.6, -3.08), Psx.mat(Color(0.06, 0.03, 0.07))))
 		for x in [-1.3, -0.45, 0.4, 1.25]:
 			g.add_child(_box(Vector3(0.5, 0.42, 0.16), Vector3(x, 3.6, -3.1), sign_m))
+		var title := Label3D.new()                 # the shop's name in lights over the door
+		title.text = spec[3]
+		title.font_size = 64
+		title.pixel_size = 0.0105
+		title.modulate = col.lightened(0.3)
+		title.outline_size = 8
+		title.outline_modulate = Color(0.05, 0.03, 0.06)
+		title.position = Vector3(0, 4.95, -3.25)
+		title.rotation.y = PI
+		title.shaded = false
+		g.add_child(title)
+		shop_spots.append({"name": String(spec[3]).capitalize(), "role": spec[4], "town": spec[5], "zone": zone_at(spec[0], i, spec[2])})
 		var sh := Psx.halo(col, 4.5, 0.6)
 		sh.position = Vector3(0, 3.6, -3.5)
 		g.add_child(sh)
@@ -633,6 +661,7 @@ var _shop_boxes: Array[Transform3D] = []
 func _tofu_shop() -> void:
 	shop_i = idx_near(shop_road, Vector3(-55, 0, 0))
 	shop_xf = place_xf(shop_road, shop_i, -1.0, 2.4, SHOP_DEPTH * 0.5)
+	shop_spots.push_front({"name": "Tofu Shop", "role": "food", "town": "Akiyama", "zone": zone_at(shop_road, shop_i, -1.0)})
 	var shop: Node3D = TOFU_SHOP.instantiate()
 	shop.transform = shop_xf
 	add_child(shop)
@@ -925,7 +954,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  RS extra angle  Y reset  X car  B camera  START radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  Z/X extra angle  R reset  C car  V camera  TAB showroom  M radio  F3 perf"
+	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad phone  RS extra angle  Y reset  X car  B camera  START radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P phone  Z/X extra angle  R reset  C car  V camera  TAB showroom  M radio  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:
