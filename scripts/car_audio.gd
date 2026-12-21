@@ -15,6 +15,12 @@ var _radio: AudioStreamPlayer
 const STATIONS := ["res://assets/audio/bump.ogg", "res://assets/audio/jungle_airy.ogg", "res://assets/audio/jungle.ogg"]
 const STATION_DB := [-8.0, -7.0, -9.0]     # the airy one is mixed quieter (more dynamics)
 var _station := 0                          # index into STATIONS, or STATIONS.size() for off
+const STATION_NAME := ["3 AM BUMP", "AIRY JUNGLE", "NIGHT JUNGLE"]
+const STATION_FREQ := ["FM 88.5", "FM 91.7", "FM 104.3"]
+var volume := 0.7                          # radio volume 0..1 (RB + up/down)
+var _deck: Control                         # the in-dash display, shown while RB is held
+var _deck_layer: CanvasLayer
+var _deck_a := 0.0
 var _idle: AudioStreamPlayer               # a real recorded idle, for when you're crawling or stopped
 var _sfx: AudioStreamPlayer                # ignition / door / window / glass one-shots
 var _sfx2: AudioStreamPlayer
@@ -52,6 +58,14 @@ func _ready() -> void:
 	_ghost.top_level = true
 	add_child(_ghost)
 	_ghost_t = randf_range(45.0, 90.0)
+	_deck_layer = CanvasLayer.new()
+	_deck_layer.layer = 61
+	add_child(_deck_layer)
+	_deck = Control.new()
+	_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deck.visible = false
+	_deck.draw.connect(_draw_deck)
+	_deck_layer.add_child(_deck)
 	_on.play()
 	_off.play()
 	_idle.play()
@@ -102,6 +116,63 @@ func _unhandled_input(e: InputEvent) -> void:
 		_tune()
 
 
+## Hold RB: the dash radio lights up. Left/right change the song, up/down the volume.
+func _deck_input(dt: float) -> void:
+	var held := Input.is_action_pressed("radio_hold")
+	_deck_a = move_toward(_deck_a, 1.0 if held else 0.0, dt * 8.0)
+	_deck.visible = _deck_a > 0.01
+	if not _deck.visible:
+		return
+	if held:
+		var n := STATIONS.size() + 1
+		if Input.is_action_just_pressed("board_take"):
+			_station = (_station + 1) % n
+			_tune()
+		if Input.is_action_just_pressed("board"):
+			_station = (_station - 1 + n) % n
+			_tune()
+		var dv := 0.0
+		if Input.is_action_just_pressed("board_up"):
+			dv = 0.1
+		if Input.is_action_just_pressed("board_down"):
+			dv = -0.1
+		if dv != 0.0:
+			volume = clampf(snappedf(volume + dv, 0.1), 0.0, 1.0)
+			if _station < STATIONS.size():
+				_radio.volume_db = STATION_DB[_station] + linear_to_db(maxf(volume, 0.001))
+	var sc := InputSetup.ui_scale()
+	_deck_layer.scale = Vector2(sc, sc)
+	var vs := _deck.get_viewport_rect().size / sc
+	_deck.size = Vector2(212, 44)
+	_deck.position = Vector2(vs.x * 0.5 - 106.0, vs.y - 132.0)   # over the car, clear of the codec and the food box
+	_deck.modulate.a = _deck_a
+	_deck.queue_redraw()
+
+
+## A black plastic head unit with a recessed amber LCD, text only.
+func _draw_deck() -> void:
+	var f := ThemeDB.fallback_font
+	var r := Rect2(Vector2.ZERO, _deck.size)
+	_deck.draw_rect(r, Color(0.06, 0.06, 0.07))
+	_deck.draw_rect(r, Color(0.25, 0.25, 0.27), false, 1.0)
+	for x in [9.0, 203.0]:
+		_deck.draw_circle(Vector2(x, 22), 5.0, Color(0.16, 0.16, 0.17))
+		_deck.draw_circle(Vector2(x, 22), 2.0, Color(0.3, 0.3, 0.32))
+	_deck.draw_rect(Rect2(18, 5, 176, 34), Color(0.1, 0.06, 0.02))
+	var amber := Color(1.0, 0.62, 0.15)
+	var dim := Color(0.35, 0.2, 0.05)
+	var on := _station < STATIONS.size()
+	var freq: String = STATION_FREQ[_station] if on else "----"
+	var title: String = STATION_NAME[_station] if on else "RADIO OFF"
+	_deck.draw_string(f, Vector2(24, 18), freq, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, amber)
+	_deck.draw_string(f, Vector2(82, 18), title, HORIZONTAL_ALIGNMENT_LEFT, 108, 10, amber)
+	_deck.draw_string(f, Vector2(24, 33), "VOL", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, amber)
+	for k in 10:
+		var lit := float(k) < volume * 10.0 - 0.01
+		_deck.draw_rect(Rect2(46 + k * 7, 26 + (9 - k) * 0.4, 5, 7 - (9 - k) * 0.4), amber if lit else dim)
+	_deck.draw_string(f, Vector2(122, 33), "◀▶ song  ▲▼ vol", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, dim.lightened(0.4))
+
+
 ## Switch to the current station (or silence), with a quick dip so it doesn't cut hard.
 func _tune() -> void:
 	if _station >= STATIONS.size():
@@ -112,12 +183,13 @@ func _tune() -> void:
 	_radio.stream = m
 	_radio.volume_db = -30.0
 	_radio.play()
-	create_tween().tween_property(_radio, "volume_db", STATION_DB[_station], 0.6)
+	create_tween().tween_property(_radio, "volume_db", STATION_DB[_station] + linear_to_db(maxf(volume, 0.001)), 0.6)
 
 
 func _process(dt: float) -> void:
 	if car == null:
 		return
+	_deck_input(dt)
 	var f := absf(car.speed)
 	var thr := car.throttle_in
 	# gearbox: up near redline, down when it lugs

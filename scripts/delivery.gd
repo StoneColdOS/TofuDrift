@@ -93,10 +93,15 @@ func build(layer: CanvasLayer) -> void:
 	_ring = _make_ring()
 	add_child(_ring)
 	_hud(layer)
-	_phone_ui(layer)
+	_board = JobBoard.new()
+	_board.delivery = self
+	_board.visible = false
+	layer.add_child(_board)
 	food.clear()
 	food.visible = false
-	_refresh_offers()
+	for k in OFFERS:
+		_update_board_posts(0.0)
+		_post_t = 0.0
 
 
 func _place_house(h: Array) -> void:
@@ -140,10 +145,8 @@ func _process(dt: float) -> void:
 	if car == null:
 		return
 	_t += dt
-	_offers_t -= dt
-	if _offers_t <= 0.0 or _offers.size() < OFFERS:
-		_refresh_offers()
-	_phone_input()
+	_update_board_posts(dt)
+	_board_input()
 	if not job.is_empty():
 		var d := Vector2(car.position.x - target.x, car.position.z - target.z).length()
 		var slow := car.vel.length() < STOP_SPEED
@@ -155,7 +158,7 @@ func _process(dt: float) -> void:
 		else:
 			_hold = 0.0
 	_update_hud(dt)
-	_update_phone()
+	_board.visible = _phone_open
 	# beam and ring pulse
 	var pulse := 0.75 + 0.25 * sin(_t * 4.0)
 	_beam.scale = Vector3(1, 1, 1) * (0.9 + 0.1 * pulse)
@@ -168,28 +171,27 @@ func _process(dt: float) -> void:
 const MENUS := {"Tofu Shop": ["tofu", "bento", "onigiri", "dango", "drinks"],
 	"Hoshizora Ramen": ["ramen", "gyoza", "karaage", "drinks"],
 	"Kawabe Takoyaki": ["takoyaki", "sushi", "dessert", "karaage"]}
-const OFFERS := 4
+const OFFERS := 5
 const KIND_LABEL := {"food": "FOOD", "grocery": "GROCERY", "parcel": "PARCEL"}
 
 var job := {}                     # the job you're on (empty: free to cruise)
 var _stop := 0                    # which pickup stop is next
-var _offers: Array = []
-var _offers_t := 0.0
-var _sel := 0
+var offers: Array = []
+var _post_t := 0.0
+var sel := 0
 var _phone_open := false
-var _phone: PanelContainer
-var _phone_text: RichTextLabel
+var _board: JobBoard
 
 
 func _shops(role: String) -> Array:
 	return world.shop_spots.filter(func(sp): return sp["role"] == role)
 
 
-func _house_town(h: Dictionary) -> String:
+func house_town(h: Dictionary) -> String:
 	return TOWN_OF.get(h["name"], "the hills")
 
 
-func _where(h: Dictionary) -> String:
+func where(h: Dictionary) -> String:
 	return h["name"] if h["name"].ends_with("Inn") else "%s house" % h["name"]
 
 
@@ -229,7 +231,7 @@ func _make_offer() -> Dictionary:
 			"title": "Grocery run: %d stops" % stops.size()}
 	var posts := _shops("post")
 	var po: Dictionary = posts[randi() % posts.size()]
-	var away := _houses.filter(func(x): return _house_town(x) != po["town"])
+	var away := _houses.filter(func(x): return house_town(x) != po["town"])
 	if not away.is_empty():
 		h = away[randi() % away.size()]
 	var pd := _flat(po["zone"], h["zone"]) * 1.3
@@ -238,18 +240,36 @@ func _make_offer() -> Dictionary:
 		"title": "Parcel from %s" % po["name"]}
 
 
-func _refresh_offers() -> void:
-	_offers_t = 75.0
-	while _offers.size() < OFFERS:
-		_offers.append(_make_offer())
-	if _offers_t > 0.0 and randf() < 0.5 and job.is_empty() and not _phone_open:
-		_offers[randi() % _offers.size()] = _make_offer()   # the board turns over now and then
+## Notes go up on the board as the night goes on, and come down when their time's up.
+func _update_board_posts(dt: float) -> void:
+	var now := clock()
+	for o in offers.duplicate():
+		if o["until"] <= now:
+			offers.erase(o)
+	_post_t -= dt
+	if offers.size() < 2 or (_post_t <= 0.0 and offers.size() < OFFERS):
+		_post_t = randf_range(30.0, 60.0)
+		var o := _make_offer()
+		o["until"] = now + randf_range(40.0, 80.0)
+		offers.append(o)
+		offers.sort_custom(func(a, b): return a["until"] < b["until"])
+	sel = clampi(sel, 0, maxi(offers.size() - 1, 0))
+
+
+## Game clock in minutes since midnight (the HUD time), and as text.
+func clock() -> float:
+	return world.get("_clock_minutes")
+
+
+func clock_text(m := -1.0) -> String:
+	var t := int(clock() if m < 0.0 else m)
+	return "%d:%02d AM" % [t / 60, t % 60]
 
 
 func _accept(o: Dictionary) -> void:
 	job = o
 	_stop = 0
-	_offers.erase(o)
+	offers.erase(o)
 	_t = 0.0
 	food.clear()
 	food.visible = false
@@ -259,11 +279,11 @@ func _accept(o: Dictionary) -> void:
 		"food":
 			var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it.",
 				"sushi": " The fish slides off the rice.", "dango": " Skewers roll."}.get(o["kind"], "")
-			codec.interrupt(who, "%s is up at %s, for the %s.%s" % [String(o["kind"]).capitalize(), o["stops"][0]["name"], _where(o["drop"]), warn])
+			codec.interrupt(who, "%s is up at %s, for the %s.%s" % [String(o["kind"]).capitalize(), o["stops"][0]["name"], where(o["drop"]), warn])
 		"grocery":
-			codec.interrupt(who, "Shopping list for the %s. %d stops. Don't forget the eggs." % [_where(o["drop"]), o["stops"].size()])
+			codec.interrupt(who, "Shopping list for the %s. %d stops. Don't forget the eggs." % [where(o["drop"]), o["stops"].size()])
 		"parcel":
-			codec.interrupt(who, "Parcel at %s, going to %s. Long way. Pays well." % [o["stops"][0]["name"], _house_town(o["drop"])])
+			codec.interrupt(who, "Parcel at %s, going to %s. Long way. Pays well." % [o["stops"][0]["name"], house_town(o["drop"])])
 
 
 func _go_to_stop() -> void:
@@ -296,7 +316,7 @@ func _arrive() -> void:
 			return
 		var h: Dictionary = job["drop"]
 		state = State.DELIVER
-		_set_target(h["zone"], "DELIVER to the %s" % _where(h), Color(0.4, 0.85, 1.0))
+		_set_target(h["zone"], "DELIVER to the %s" % where(h), Color(0.4, 0.85, 1.0))
 		_aim()
 		_t = 0.0
 		_par = _route_m * 1.15 / 12.0 + 20.0
@@ -322,7 +342,7 @@ func start_carrying(kind: String) -> void:
 func _deliver() -> void:
 	var h: Dictionary = job["drop"]
 	var pay: int = job["pay"]
-	var head := "%s   %s" % [_where(h).to_upper(), KIND_LABEL[job["type"]]]
+	var head := "%s   %s" % [where(h).to_upper(), KIND_LABEL[job["type"]]]
 	var lines := ""
 	var col := Color(0.6, 1.0, 0.7)
 	if job["type"] == "food":
@@ -487,7 +507,7 @@ func _update_hud(dt: float) -> void:
 	_arrow.visible = on_job
 	_tips_label.visible = true
 	if not on_job:
-		_goal.text = "▲ Jobs on your phone (D-pad up / P)" if not _phone_open else ""
+		_goal.text = "◀ Job board (D-pad left / P)" if not _phone_open else ""
 	else:
 		var step := ""
 		if state == State.PICKUP and job["stops"].size() > 1:
@@ -512,72 +532,34 @@ func _update_hud(dt: float) -> void:
 			_card.visible = false
 
 
-# ---------------------------------------------------------------- the phone
+# ---------------------------------------------------------------- the job board
 
-func _phone_ui(layer: CanvasLayer) -> void:
-	_phone = PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.05, 0.05, 0.92)
-	sb.border_color = Color(0.55, 0.62, 0.5)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(5)
-	sb.set_content_margin_all(6)
-	_phone.add_theme_stylebox_override("panel", sb)
-	_phone_text = RichTextLabel.new()
-	_phone_text.bbcode_enabled = true
-	_phone_text.fit_content = true
-	_phone_text.scroll_active = false
-	_phone_text.custom_minimum_size = Vector2(210, 0)
-	_phone_text.add_theme_font_size_override("normal_font_size", 8)
-	_phone_text.add_theme_font_size_override("bold_font_size", 9)
-	_phone.add_child(_phone_text)
-	_phone.visible = false
-	layer.add_child(_phone)
-
-
-func _phone_input() -> void:
-	if Input.is_action_just_pressed("phone"):
+func _board_input() -> void:
+	if Input.is_action_pressed("radio_hold"):   # the D-pad is working the radio
+		return
+	if Input.is_action_just_pressed("board"):
 		_phone_open = not _phone_open
 		if car.audio:
 			car.audio.play("door", -26.0, 2.2)          # a little click
 	if not _phone_open:
 		return
 	if not job.is_empty():
-		if Input.is_action_just_pressed("phone_ok"):   # drop the job
+		if Input.is_action_just_pressed("board_take"):   # drop the job
 			job = {}
 			target = NOWHERE
 			food.clear()
 			food.visible = false
 			_phone_open = false
 		return
-	if Input.is_action_just_pressed("phone_next"):
-		_sel = (_sel + 1) % maxi(_offers.size(), 1)
-	if Input.is_action_just_pressed("phone_prev"):
-		_sel = (_sel - 1 + _offers.size()) % maxi(_offers.size(), 1)
-	if Input.is_action_just_pressed("phone_ok") and not _offers.is_empty():
-		_accept(_offers[clampi(_sel, 0, _offers.size() - 1)])
-		_phone_open = false
-
-
-func _update_phone() -> void:
-	_phone.visible = _phone_open
-	if not _phone_open:
+	if offers.is_empty():
 		return
-	var t := "[b][color=#c8d0b0]KAMI JOBS[/color][/b]   [color=#8a9078]%s[/color]\n" % ("on a job" if not job.is_empty() else "%d near you" % _offers.size())
-	if not job.is_empty():
-		t += "\n[color=#f0e0b0]%s[/color]\n%s\nPays about ¥%d\n\n[color=#c08060]▼ drop this job[/color]" % [job["title"], target_name, job["pay"]]
-	else:
-		for k in _offers.size():
-			var o: Dictionary = _offers[k]
-			var c := "#ffe6a8" if k == _sel else "#9aa088"
-			var mark := "▶ " if k == _sel else "   "
-			t += "[color=%s]%s%s  %s  ¥%d[/color]\n" % [c, mark, KIND_LABEL[o["type"]], o["title"], o["pay"]]
-			t += "[color=%s]      → %s, %s  ·  %.1f km[/color]\n" % [c, _where(o["drop"]), _house_town(o["drop"]), o["dist"] / 1000.0]
-		t += "\n[color=#8a9078]◀ ▶ choose   ▼ take it   ▲ close[/color]"
-	_phone_text.text = t
-	_phone.reset_size()
-	var w: float = get_viewport().get_visible_rect().size.x / InputSetup.ui_scale()
-	_phone.position = Vector2(w - _phone.size.x - 8.0, 70.0)
+	if Input.is_action_just_pressed("board_down"):
+		sel = (sel + 1) % offers.size()
+	if Input.is_action_just_pressed("board_up"):
+		sel = (sel - 1 + offers.size()) % offers.size()
+	if Input.is_action_just_pressed("board_take"):
+		_accept(offers[clampi(sel, 0, offers.size() - 1)])
+		_phone_open = false
 
 
 ## For the map: the road route from the car toward the current target, and the houses.

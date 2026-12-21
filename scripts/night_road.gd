@@ -318,13 +318,13 @@ func _on_food_stage(stage: int) -> void:
 			_say_once("food1", "monkey", "...Something just rolled over back there.")
 		2:
 			if _food.kind == "ramen":
-				_say_once("food2r", "general", "Courier. Is that soup on my upholstery?")
+				_say_once("food2r", "general", "Kid. Is that soup on my upholstery?")
 			elif _food.kind == "drinks":
-				_say_once("food2d", "general", "Courier. The floor is sticky. Why is the floor sticky?")
+				_say_once("food2d", "general", "Kid. The floor is sticky. Why is the floor sticky?")
 			elif _food.kind == "dessert":
 				_say_once("food2c", "captain", "That cake is leaning. Cakes don't lean.")
 			else:
-				_say_once("food2b", "general", "Courier. That box is rattling. Ease up.")
+				_say_once("food2b", "general", "Kid. That box is rattling. Ease up.")
 
 
 ## The order just got wrecked: food across the screen, a jolt, and somebody on the radio noticed.
@@ -332,7 +332,7 @@ func _on_food_burst(kind: String) -> void:
 	_splat.launch(_food.burst_pieces(), _food.position + _food.size * 0.5, kind, 22)
 	_cam.shake(0.7)
 	if kind == "ramen":
-		_codec.interrupt("general", "...Courier. Was that the RAMEN?")
+		_codec.interrupt("general", "...Kid. Was that the RAMEN?")
 	elif kind == "dessert":
 		_codec.interrupt("general", "...Somebody's birthday is ruined. You know that, right?")
 	elif kind == "drinks":
@@ -703,17 +703,17 @@ func _update_grade(dt: float) -> void:
 func _radio(dt: float) -> void:
 	_story_t += dt
 	if _story_t > 2.5:
-		_say_once("intro", "general", "Pass is slick tonight. Don't be a hero.")
+		_say_once("intro", "general", "Roads are slick tonight, kid. Don't be a hero.")
 		_say_once("intro_reply", "monkey", "...Yeah, yeah. Heard you the first time.")
 	if car.heat > 0.5:
 		_say_once("tires", "general", "Easy on the tires! Those aren't free.")
 		_say_once("tires_reply", "monkey", "Put it on my tab.")
 	if _flat(car.position, Vector3(-170, 0, -240)) < 45.0:
-		_say_once("ridge", "general", "Courier. Stay off the ridge road tonight.")
+		_say_once("ridge", "general", "Kid. Stay off the ridge road tonight.")
 	if _flat(car.position, Vector3(-190, 0, -640)) < 45.0:
-		_say_once("ridge2", "captain", "You didn't hear that from us.")
+		_say_once("ridge2", "captain", "You didn't hear that from me.")
 	if _flat(car.position, Vector3(265, 0, -250)) < 45.0:
-		_say_once("river", "captain", "River road's the long way. Your call, hotshot.")
+		_say_once("river", "captain", "River road's the long way. Your call, kid.")
 
 
 static func _flat(a: Vector3, b: Vector3) -> float:
@@ -954,7 +954,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad phone  RS extra angle  Y reset  X car  B camera  START radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P phone  Z/X extra angle  R reset  C car  V camera  TAB showroom  M radio  F3 perf"
+	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad◀ job board  RS extra angle  Y reset  X car  B camera  hold RB radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P job board  Z/X extra angle  R reset  C car  V camera  TAB showroom  hold SHIFT radio  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:

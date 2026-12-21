@@ -41,15 +41,15 @@ func _ready() -> void:
 	_button("reset", JOY_BUTTON_Y)
 	_keys("toggle_scene", [KEY_TAB])
 	_button("toggle_scene", JOY_BUTTON_BACK)
-	# the phone (job board) lives on the D-pad
-	_keys("phone", [KEY_P])
-	_button("phone", JOY_BUTTON_DPAD_UP)
-	_keys("phone_prev", [KEY_BRACKETLEFT])
-	_button("phone_prev", JOY_BUTTON_DPAD_LEFT)
-	_keys("phone_next", [KEY_BRACKETRIGHT])
-	_button("phone_next", JOY_BUTTON_DPAD_RIGHT)
-	_keys("phone_ok", [KEY_ENTER])
-	_button("phone_ok", JOY_BUTTON_DPAD_DOWN)
+	# the job board lives on the D-pad: left opens it, up/down choose, right takes the job
+	_keys("board", [KEY_P])
+	_button("board", JOY_BUTTON_DPAD_LEFT)
+	_keys("board_up", [KEY_BRACKETLEFT])
+	_button("board_up", JOY_BUTTON_DPAD_UP)
+	_keys("board_down", [KEY_BRACKETRIGHT])
+	_button("board_down", JOY_BUTTON_DPAD_DOWN)
+	_keys("board_take", [KEY_ENTER])
+	_button("board_take", JOY_BUTTON_DPAD_RIGHT)
 	_keys("handbrake", [KEY_SPACE])
 	_button("handbrake", JOY_BUTTON_A)
 	_keys("radio", [KEY_M])
@@ -65,7 +65,8 @@ func _ready() -> void:
 	_keys("dbg_retro", [KEY_5])
 	_keys("dbg_rain", [KEY_6])
 	_button("dbg_rain", JOY_BUTTON_LEFT_SHOULDER)
-	_button("dbg_retro", JOY_BUTTON_RIGHT_SHOULDER)
+	_button("radio_hold", JOY_BUTTON_RIGHT_SHOULDER)   # hold for the dash radio
+	_keys("radio_hold", [KEY_SHIFT])
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--res="):
 			res_index = clampi(int(a.substr(6)), 0, RESOLUTIONS.size() - 1)

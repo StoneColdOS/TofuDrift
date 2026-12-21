@@ -5,8 +5,9 @@ extends Control
 const PORTRAITS := {
 	"okabe": ["res://assets/ui/okabe_a.png", "res://assets/ui/okabe_b.png", "MRS. OKABE"],
 	"dee": ["res://assets/ui/dee_a.png", "res://assets/ui/dee_b.png", "DEE"],
-	"general": ["res://assets/ui/general_a.png", "res://assets/ui/general_b.png", "THE GENERAL"],
-	"captain": ["res://assets/ui/captain_a.png", "res://assets/ui/captain_b.png", "CAPTAIN"],
+	# both old radio voices are Gramps now: the old man who runs the tofu shop
+	"general": ["res://assets/ui/gramps_a.png", "res://assets/ui/gramps_b.png", "GRAMPS"],
+	"captain": ["res://assets/ui/gramps_a.png", "res://assets/ui/gramps_b.png", "GRAMPS"],
 	"monkey": ["res://assets/ui/driver_a.png", "res://assets/ui/driver_b.png", "YOU"],   # placeholder driver (monkey art: monkey_a/b.png)
 }
 
