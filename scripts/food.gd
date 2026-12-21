@@ -14,7 +14,9 @@ const STAGE_COL := [Color(0.5, 1.0, 0.6), Color(0.95, 0.9, 0.45), Color(1.0, 0.6
 const SCENES := {"bento": preload("res://assets/food/bento.glb"), "ramen": preload("res://assets/food/ramen.glb"),
 	"tofu": preload("res://assets/food/tofu.glb"), "takoyaki": preload("res://assets/food/takoyaki.glb"),
 	"gyoza": preload("res://assets/food/gyoza.glb"), "drinks": preload("res://assets/food/drinks.glb"),
-	"dessert": preload("res://assets/food/dessert.glb")}
+	"dessert": preload("res://assets/food/dessert.glb"), "onigiri": preload("res://assets/food/onigiri.glb"),
+	"sushi": preload("res://assets/food/sushi.glb"), "karaage": preload("res://assets/food/karaage.glb"),
+	"dango": preload("res://assets/food/dango.glb")}
 ## Per order: inset camera (position, look-at, fov), the container's half size (cm, x across and z
 ## along: anything past it has left the container), how far a piece may shift before it counts,
 ## and how touchy it is (multiplies the damage from things moving).
@@ -26,8 +28,20 @@ const KINDS := {
 	"gyoza":    {"cam": Vector3(0, 38, 20), "look": Vector3(0, 0.6, 0.8), "fov": 30.0, "half": Vector2(9.5, 5.5), "slack": 2.0, "touchy": 1.0},
 	"drinks":   {"cam": Vector3(0, 44, 27), "look": Vector3(0, 4.0, 0.5), "fov": 32.0, "half": Vector2(9, 4.75), "slack": 3.0, "touchy": 0.8},
 	"dessert":  {"cam": Vector3(0, 42, 23), "look": Vector3(0, 2.0, 0.8), "fov": 31.0, "half": Vector2(8.5, 7.5), "slack": 1.0, "touchy": 1.6},
+	"onigiri":  {"cam": Vector3(0, 38, 21), "look": Vector3(0, 1.0, 0.8), "fov": 30.0, "half": Vector2(9, 5), "slack": 2.2, "touchy": 0.9},
+	"sushi":    {"cam": Vector3(0, 40, 21), "look": Vector3(0, 1.0, 0.8), "fov": 30.0, "half": Vector2(9.5, 5), "slack": 1.6, "touchy": 1.3},
+	"karaage":  {"cam": Vector3(0, 38, 20), "look": Vector3(0, 1.0, 0.8), "fov": 30.0, "half": Vector2(8, 5.5), "slack": 2.4, "touchy": 0.8},
+	"dango":    {"cam": Vector3(0, 36, 19), "look": Vector3(0, 0.8, 0.6), "fov": 30.0, "half": Vector2(8, 4.5), "slack": 2.0, "touchy": 1.0},
 }
 const TEA := Color(0.55, 0.62, 0.3)
+## What flies out when the order gets knocked: a sauce (drips and puddles in its own colour)
+## and crumbs. Ramen and the teas have their own liquids.
+const SAUCE := {"bento": Color(0.22, 0.1, 0.05), "tofu": Color(0.25, 0.12, 0.05), "takoyaki": Color(0.32, 0.15, 0.06),
+	"gyoza": Color(0.2, 0.09, 0.04), "dessert": Color(0.98, 0.95, 0.9), "onigiri": Color(0.55, 0.1, 0.14),
+	"sushi": Color(0.18, 0.08, 0.04), "karaage": Color(0.95, 0.9, 0.7), "dango": Color(0.55, 0.32, 0.1)}
+const CRUMB := {"bento": Color(0.96, 0.95, 0.9), "tofu": Color(0.95, 0.93, 0.85), "takoyaki": Color(0.5, 0.35, 0.15),
+	"gyoza": Color(0.9, 0.82, 0.6), "dessert": Color(0.96, 0.86, 0.6), "onigiri": Color(0.97, 0.96, 0.92),
+	"sushi": Color(0.97, 0.96, 0.92), "karaage": Color(0.72, 0.42, 0.15), "dango": Color(0.95, 0.75, 0.8)}
 
 ## Tuning. Car accelerations are m/s^2; the arcade car pulls far more g than a real one,
 ## so only part of it reaches the food.
@@ -370,6 +384,12 @@ func _hop(k: float, power := 1.0) -> void:
 	_tilt_v += Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * k * 2.0
 	if kind == "bento" and k > 0.25 and _grains < 70:
 		_rice_grains(int(k * 8.0))
+	if k > 0.3 and SAUCE.has(kind) and not _items.is_empty():
+		for i in int(k * 5.0 * power) + 1:   # sauce flicks off the food and spatters the floor
+			var src: RigidBody3D = _items[_rng.randi() % _items.size()]
+			_spill_drop(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.4, 0.8), SAUCE[kind], src.global_position + Vector3.UP)
+	if k > 0.35 and CRUMB.has(kind) and _grains < 90:
+		_crumbs(int(k * 6.0 * power) + 1, CRUMB[kind])
 	if kind == "tofu" and k > 0.4:
 		_crumble()
 
@@ -413,6 +433,7 @@ func _spill_drop(dir: Vector3, power := 1.0, col := Color(0.8, 0.66, 0.48), from
 	cs.shape = sh
 	b.add_child(cs)
 	b.mass = 0.05
+	b.set_meta("col", col)
 	_root.add_child(b)
 	var a := atan2(dir.z, dir.x) + _rng.randf_range(-0.5, 0.5)
 	var out := Vector3(cos(a), 0, sin(a))
@@ -446,7 +467,8 @@ func _settle_drops() -> void:
 				var pm := ShaderMaterial.new()
 				pm.shader = PUDDLE
 				pm.set_shader_parameter("seed", _rng.randf() * 100.0)
-				pm.set_shader_parameter("broth", Color(0.72, 0.56, 0.36).lerp(Color(0.62, 0.48, 0.3), _rng.randf()))
+				var dc: Color = b.get_meta("col", Color(0.72, 0.56, 0.36))
+				pm.set_shader_parameter("broth", dc.lerp(dc.darkened(0.15), _rng.randf()))
 				p.material_override = pm
 				p.position = spot
 				p.scale = Vector3(_rng.randf_range(1.0, 1.5), 1, 1)
@@ -643,6 +665,11 @@ func _burst() -> void:
 			_spill_drop(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(1.0, 2.0), TEA)
 	elif kind == "bento":
 		_rice_grains(45)
+	if SAUCE.has(kind):
+		for i in 28:
+			_spill_drop(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(1.0, 2.0), SAUCE[kind], Vector3(_rng.randf_range(-4, 4), 4, _rng.randf_range(-3, 3)))
+	if CRUMB.has(kind):
+		_crumbs(30, CRUMB[kind])
 	burst.emit(kind)
 
 
@@ -750,6 +777,11 @@ func _measure() -> void:
 		_label.add_theme_color_override("font_color", STAGE_COL[s])
 		_shake = maxf(_shake, 0.6)
 		stage_changed.emit(s)
+		_shake = 1.0
+		if SAUCE.has(kind) and not _items.is_empty() and s < 3:
+			for i in 6 + s * 4:
+				var src: RigidBody3D = _items[_rng.randi() % _items.size()]
+				_spill_drop(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf_range(0.6, 1.2), SAUCE[kind], src.global_position + Vector3.UP)
 		if s == 3 and not _burst_done:
 			_burst()
 
@@ -809,3 +841,31 @@ func _tip_cups() -> float:
 				for i in 10:
 					_spill_drop(Vector3(up.x, 0, up.z).normalized() if Vector2(up.x, up.z).length() > 0.05 else Vector3.RIGHT, 0.8, TEA, top)
 	return d
+
+
+## Crumbs and bits: little chunks in the food's colour that skitter round the footwell.
+func _crumbs(n: int, col: Color) -> void:
+	if _items.is_empty():
+		return
+	var m := Psx.mat(col)
+	for i in n:
+		var src: RigidBody3D = _items[_rng.randi() % _items.size()]
+		var g := RigidBody3D.new()
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var sz := _rng.randf_range(0.2, 0.45)
+		bm.size = Vector3(sz, sz * 0.8, sz * 1.3)
+		mi.mesh = bm
+		mi.material_override = m
+		g.add_child(mi)
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = bm.size
+		cs.shape = bs
+		g.add_child(cs)
+		g.mass = 0.01
+		_root.add_child(g)
+		g.global_position = src.global_position + Vector3(_rng.randf_range(-1.5, 1.5), 1.5, _rng.randf_range(-1.5, 1.5))
+		g.linear_velocity = Vector3(_rng.randf_range(-25, 25), _rng.randf_range(10, 28), _rng.randf_range(-25, 25))
+		g.rotation = Vector3(_rng.randf(), _rng.randf(), _rng.randf()) * TAU
+		_grains += 1

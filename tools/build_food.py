@@ -821,11 +821,170 @@ def build_dessert():
         obj_from_bm(f"item_cream_{k}", bm, [cream], loc=(math.cos(a2) * 3.8, math.sin(a2) * 3.8, top_z + 0.05))
     export("dessert")
 
+# ---------------------------------------------------------------- onigiri: three rice triangles with nori
+
+def lumpy_sphere(r, seed, amp=0.18, segs=(12, 8)):
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=segs[0], v_segments=segs[1], radius=r)
+    off = [rnd.uniform(0, 6) for _ in range(3)]
+    for v in bm.verts:
+        n = math.sin(v.co.x * 2.1 + off[0]) + math.sin(v.co.y * 2.3 + off[1]) + math.sin(v.co.z * 1.9 + off[2])
+        v.co *= 1.0 + amp * n / 3.0
+    return bm
+
+
+def build_onigiri():
+    clear_scene()
+    box = material("oni_box", tex_noise_col("oni_box", (196, 168, 118), (170, 140, 92), 8, 90), 0.9)
+    box_in = material("oni_box_in", tex_noise_col("oni_box_in", (214, 190, 140), (186, 160, 112), 8, 91), 0.9)
+    tray(18, 10, 2.0, 0.4, box, box_in)
+    rice = material("oni_rice", tex_noise_col("oni_rice", (246, 244, 236), (222, 218, 206), 18, 92), 0.7)
+    nori = material("oni_nori", tex_noise_col("oni_nori", (22, 34, 24), (10, 16, 12), 10, 93), 0.5)
+    for k in range(3):
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=18, v_segments=10, radius=1.0)
+        for v in bm.verts:
+            a = math.atan2(v.co.z, v.co.x)
+            # a rounded triangle seen from the front, thick front-to-back
+            tri = 1.0 / max(math.cos(((a + math.pi / 2) % (math.tau / 3)) - math.pi / 3), 0.55)
+            v.co.x *= 2.6 * min(tri, 1.45) * 0.78
+            v.co.z *= 2.6 * min(tri, 1.45) * 0.78
+            v.co.y *= 1.35
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            c = f.calc_center_median()
+            f.material_index = 1 if (c.z < -0.9 and abs(c.x) < 1.2) else 0     # the nori wrap at the base
+            for l in f.loops:
+                l[uv].uv = (l.vert.co.x * 0.2 + 0.5, l.vert.co.z * 0.2 + 0.5)
+        obj_from_bm(f"item_onigiri_{k}", bm, [rice, nori], loc=(-5.6 + k * 5.6, 0.4, 0.4 + 1.4), rot=(-math.pi / 2, 0, 0))   # lying flat, nori edge toward you
+    plum = material("oni_plum", tex_flat("oni_plum", (150, 28, 40)), 0.3)
+    bm = lumpy_sphere(0.8, 94)
+    obj_from_bm("item_umeboshi", bm, [plum], loc=(6.6, -3.2, 0.4 + 0.75))
+    export("onigiri")
+
+
+# ---------------------------------------------------------------- sushi: nigiri on a wooden board, toppings loose
+
+def build_sushi():
+    clear_scene()
+    wood = material("geta", tex_noise_col("geta", (176, 132, 84), (146, 104, 62), 6, 100), 0.8)
+    wood_in = material("geta_in", tex_noise_col("geta_in", (190, 146, 96), (160, 116, 72), 6, 101), 0.8)
+    tray(19, 10, 1.0, 0.6, wood, wood_in)
+    rice = material("sushi_rice", tex_noise_col("sushi_rice", (246, 244, 236), (220, 216, 204), 18, 102), 0.7)
+    tops = [("salmon", (236, 120, 70), (250, 196, 160)), ("tuna", (170, 30, 40), (200, 60, 66)),
+            ("tamago", (246, 206, 70), (226, 176, 40)), ("salmon2", (236, 120, 70), (250, 196, 160)),
+            ("tuna2", (170, 30, 40), (200, 60, 66)), ("ebi", (246, 150, 110), (252, 236, 224))]
+    for k, (nm, a, b) in enumerate(tops):
+        x = -6.6 + (k % 3) * 6.6
+        y = -2.2 if k < 3 else 2.2
+        bm = bmesh.new()
+        cube(bm, (3.4, 1.6, 1.3))
+        bevel_all(bm, 0.45, 2)
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            for l in f.loops:
+                l[uv].uv = (l.vert.co.x * 0.25 + 0.5, l.vert.co.y * 0.25 + 0.5)
+        obj_from_bm(f"item_nigiri_rice_{k}", bm, [rice], loc=(x, y, 0.6 + 0.65))
+        # stripes of fat across the fish
+        size = 64
+        yy, xx = np.mgrid[0:size, 0:size] / (size - 1)
+        stripe = (np.sin((xx * 1.4 + yy * 0.6) * math.tau * 3) > 0.55).astype(np.float32)
+        img = mix(a, b, stripe * (0.0 if "tamago" in nm else 0.8))
+        top = material(f"fish_{nm}", save(f"fish_{nm}", img), 0.25)
+        bm = bmesh.new()
+        cube(bm, (4.0, 2.0, 0.5))
+        bevel_all(bm, 0.2, 2)
+        for v in bm.verts:                       # draped over the rice
+            v.co.z -= 0.18 * (v.co.x / 2.0) ** 2
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            for l in f.loops:
+                l[uv].uv = (l.vert.co.x * 0.22 + 0.5, l.vert.co.y * 0.22 + 0.5)
+        obj_from_bm(f"item_neta_{k}", bm, [top], loc=(x, y, 0.6 + 1.3 + 0.3))
+    wasabi = material("wasabi", tex_noise_col("wasabi", (150, 186, 70), (120, 156, 50), 6, 103), 0.6)
+    obj_from_bm("item_wasabi", lumpy_sphere(0.7, 104, 0.3), [wasabi], loc=(8.2, -3.4, 0.6 + 0.5))
+    ginger = material("gari", tex_noise_col("gari", (246, 190, 180), (236, 160, 150), 6, 105), 0.4)
+    bm = lumpy_sphere(1.0, 106, 0.35)
+    for v in bm.verts:
+        v.co.z *= 0.45
+    obj_from_bm("item_gari", bm, [ginger], loc=(8.2, 3.2, 0.6 + 0.4))
+    export("sushi")
+
+
+# ---------------------------------------------------------------- karaage: fried chicken in a paper boat
+
+def build_karaage():
+    clear_scene()
+    paper = material("kara_boat", tex_noise_col("kara_boat", (236, 228, 210), (214, 204, 182), 6, 110), 0.9)
+    paper_in = material("kara_boat_in", tex_noise_col("kara_boat_in", (226, 212, 186), (200, 184, 156), 6, 111), 0.9)
+    tray(16, 11, 2.4, 0.35, paper, paper_in)
+    crust = material("kara_crust", tex_noise_col("kara_crust", (196, 120, 46), (140, 76, 24), 14, 112), 0.6)
+    rnd = random.Random(7)
+    spots = [(-4.6, -2.4), (-1.2, -2.8), (2.4, -2.2), (5.4, -2.6), (-3.2, 1.0), (0.4, 0.6), (3.8, 1.2), (-0.6, 3.6)]
+    for k, (x, y) in enumerate(spots):
+        bm = lumpy_sphere(1.4 + rnd.uniform(-0.2, 0.25), 113 + k, 0.32, (12, 8))
+        for v in bm.verts:
+            v.co.z *= 0.8
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            for l in f.loops:
+                l[uv].uv = (l.vert.co.x * 0.3 + 0.5, (l.vert.co.y + l.vert.co.z) * 0.3 + 0.5)
+        obj_from_bm(f"item_karaage_{k}", bm, [crust], loc=(x, y, 0.35 + 1.2), rot=(rnd.uniform(0, 3), rnd.uniform(0, 3), 0))
+    lemon = material("lemon", tex_flat("lemon", (246, 220, 70)), 0.4)
+    peel = material("lemon_peel", tex_flat("lemon_peel", (230, 190, 30)), 0.4)
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1.3)
+    bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), plane_co=(0, 0, 0), plane_no=(0, 0, -1), clear_inner=True)
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary])
+    for v in bm.verts:
+        v.co.y *= 0.5
+    for f in bm.faces:
+        f.material_index = 0 if f.normal.z < -0.6 else 1
+    obj_from_bm("item_lemon", bm, [lemon, peel], loc=(5.6, 3.6, 0.35 + 0.1), rot=(math.pi, 0, 0.4))
+    export("karaage")
+
+
+# ---------------------------------------------------------------- dango: three skewers of sweet dumplings
+
+def build_dango():
+    clear_scene()
+    box = material("dango_box", tex_flat("dango_box", (40, 30, 34)), 0.5)
+    box_in = material("dango_box_in", tex_flat("dango_box_in", (150, 40, 44)), 0.5)
+    tray(16, 9, 1.6, 0.35, box, box_in)
+    cols = [material("dango_pink", tex_noise_col("dango_pink", (246, 176, 190), (236, 156, 172), 6, 120), 0.5),
+            material("dango_white", tex_noise_col("dango_white", (246, 242, 230), (232, 226, 212), 6, 121), 0.5),
+            material("dango_green", tex_noise_col("dango_green", (150, 196, 110), (128, 176, 92), 6, 122), 0.5)]
+    stick = material("dango_stick", tex_flat("dango_stick", (206, 178, 126)), 0.8)
+    for k in range(3):
+        bm = bmesh.new()
+        for j in range(3):
+            bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=1.15,
+                                      matrix=Matrix.Translation((-2.4 + j * 2.3, 0, 0)))
+        n_balls = len(bm.faces)
+        cyl(bm, 0.18, 12.0, 6, center=(0, 0, 0))
+        for f in bm.faces:
+            c = f.calc_center_median()
+            f.material_index = 3 if f.index >= n_balls else int(min(2, max(0, (c.x + 3.6) // 2.3)))
+        # the cylinder is along z: lay the stick along x
+        stick_faces = [f for f in bm.faces if f.index >= n_balls]
+        vs = {v for f in stick_faces for v in f.verts}
+        for v in vs:
+            v.co.x, v.co.z = v.co.z + 1.0, v.co.x
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            for l in f.loops:
+                l[uv].uv = (l.vert.co.x * 0.2 + 0.5, l.vert.co.y * 0.2 + 0.5)
+        obj_from_bm(f"item_dango_{k}", bm, cols + [stick], loc=(-0.6, -2.8 + k * 2.8, 0.35 + 1.2))
+    export("dango")
+
 
 import sys
 ONLY = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 for name, fn in (("bento", build_bento), ("ramen", build_ramen), ("tofu", build_tofu), ("takoyaki", build_takoyaki),
-                 ("gyoza", build_gyoza), ("drinks", build_drinks), ("dessert", build_dessert)):
+                 ("gyoza", build_gyoza), ("drinks", build_drinks), ("dessert", build_dessert),
+                 ("onigiri", build_onigiri), ("sushi", build_sushi), ("karaage", build_karaage), ("dango", build_dango)):
     if ONLY and name not in ONLY:
         continue
     _mats.clear()

@@ -30,7 +30,8 @@ const ZONE_R := 4.2         # stop inside this radius (generous: it's a handoff,
 const STOP_SPEED := 2.0     # ...below this speed (m/s)...
 const HOLD := 0.7           # ...for this long
 ## Touchier orders tip better: the cake and the teas pay the most.
-const BASE_TIP := {"bento": 500, "ramen": 600, "tofu": 450, "takoyaki": 550, "gyoza": 500, "drinks": 650, "dessert": 800}
+const BASE_TIP := {"bento": 500, "ramen": 600, "tofu": 450, "takoyaki": 550, "gyoza": 500, "drinks": 650, "dessert": 800,
+	"onigiri": 400, "sushi": 750, "karaage": 450, "dango": 550}
 const COND_MULT := [1.0, 0.75, 0.4, 0.0]
 const REACTIONS := [
 	["Still warm! You're a lifesaver.", "Perfect. Same time tomorrow?", "...You drive like a ghost. Thanks."],
@@ -54,7 +55,9 @@ var delivered := 0
 var _shop_zone := Vector3.ZERO
 var _houses: Array = []         # {zone, i, name}
 var _house_idx := -1
-var _kinds := ["ramen", "bento", "takoyaki", "tofu", "drinks", "gyoza", "dessert"]
+var _kinds := ["ramen", "bento", "takoyaki", "tofu", "drinks", "gyoza", "dessert", "onigiri", "sushi", "karaage", "dango"]
+var _last_kind := ""
+var _forced := ""
 var _orders := 0
 var _hold := 0.0
 var _t := 0.0                   # time on this delivery
@@ -157,15 +160,19 @@ func _go_pickup() -> void:
 
 ## Start already carrying (demo captures with --food=...).
 func start_carrying(kind: String) -> void:
-	_kinds = [kind]
-	for k in FoodBox.SCENES:
-		if k != kind:
-			_kinds.append(k)
+	_forced = kind
 	_pick_up()
 
 
 func _pick_up() -> void:
-	var kind: String = _kinds[_orders % _kinds.size()] if _orders < _kinds.size() else _kinds[randi() % _kinds.size()]
+	# anything can come up: random every time, just never the same thing twice in a row
+	var kind: String = _kinds[randi() % _kinds.size()]
+	while kind == _last_kind and _kinds.size() > 1:
+		kind = _kinds[randi() % _kinds.size()]
+	if _forced != "":
+		kind = _forced
+		_forced = ""
+	_last_kind = kind
 	_orders += 1
 	if car.audio:
 		car.audio.play("window", -8.0)       # window down, bag in, window up
@@ -190,8 +197,10 @@ func _pick_up() -> void:
 	_route_pt = r[0]
 	_t = 0.0
 	_par = _route_m * 1.15 / 12.0 + 20.0   # by road, with a little slack
-	var what: String = {"drinks": "Two teas", "dessert": "A strawberry cake", "tofu": "Silken tofu"}.get(kind, kind.capitalize())
-	var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it."}.get(kind, "")
+	var what: String = {"drinks": "Two teas", "dessert": "A strawberry cake", "tofu": "Silken tofu", "sushi": "A sushi board",
+		"onigiri": "Three onigiri", "karaage": "Karaage", "dango": "Dango"}.get(kind, kind.capitalize())
+	var warn: String = {"drinks": " Lids are loose.", "dessert": " Gently.", "takoyaki": " They roll.", "tofu": " It breaks if you look at it.",
+		"sushi": " The fish slides off the rice.", "dango": " Skewers roll."}.get(kind, "")
 	codec.interrupt("general", "Order up. %s for %s.%s Don't keep them waiting." % [what, where, warn])
 
 

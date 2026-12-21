@@ -64,7 +64,8 @@ func launch(pieces: Array, from: Vector2, kind: String, count := 30) -> void:
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var start_dir := _ray(from)
 	var splat_col: Color = {"ramen": Color(0.82, 0.68, 0.48), "drinks": Color(0.55, 0.62, 0.3), "dessert": Color(0.98, 0.96, 0.92),
-		"takoyaki": Color(0.36, 0.18, 0.08), "tofu": Color(0.95, 0.93, 0.86)}.get(kind, Color(0.28, 0.15, 0.07))
+		"takoyaki": Color(0.36, 0.18, 0.08), "tofu": Color(0.95, 0.93, 0.86), "onigiri": Color(0.97, 0.96, 0.92),
+		"sushi": Color(0.94, 0.5, 0.32), "karaage": Color(0.72, 0.42, 0.15), "dango": Color(0.95, 0.72, 0.78)}.get(kind, Color(0.28, 0.15, 0.07))
 	for i in count:
 		var node: Node3D
 		var scale_k := 1.0
