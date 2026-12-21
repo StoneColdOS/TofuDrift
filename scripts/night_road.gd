@@ -897,12 +897,7 @@ func _hud() -> void:
 	_delivery.hazards = _hazards
 	add_child(_delivery)
 	_delivery.build(layer)
-	var gps := GpsMap.new()
-	gps.world = self
-	gps.car = car
-	gps.delivery = _delivery
-	layer.add_child(gps)
-	gps.build()
+	# (the hand-painted corner map, GpsMap, is parked for now: the route arrow does the job)
 	var station := GasStation.new()
 	station.world = self
 	add_child(station)

@@ -66,7 +66,7 @@ var _tips_label: Label
 var _card: PanelContainer
 var _card_text: Label
 var _card_t := 0.0
-var _arrow: Label
+var _arrow: RouteArrow
 var _route := RouteGuide.new()   # road-graph directions for the arrow
 var _route_m := 0.0               # metres to the door by road
 var _route_pt := Vector3.ZERO     # where the arrow points (a little way along the route)
@@ -308,17 +308,10 @@ func _hud(layer: CanvasLayer) -> void:
 	_goal.add_theme_constant_override("shadow_offset_x", 1)
 	_goal.add_theme_constant_override("shadow_offset_y", 1)
 	layer.add_child(_goal)
-	_arrow = Label.new()
-	_arrow.position = Vector2(232, 4)
-	_arrow.size = Vector2(16, 16)
-	_arrow.pivot_offset = Vector2(8, 8)
-	_arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_arrow.text = "▲"
-	_arrow.add_theme_font_size_override("font_size", 14)
-	_arrow.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
-	_arrow.add_theme_constant_override("shadow_offset_x", 1)
-	_arrow.add_theme_constant_override("shadow_offset_y", 1)
+	_arrow = RouteArrow.new()
+	_arrow.delivery = self
+	_arrow.car = car
+	_arrow.world = world
 	layer.add_child(_arrow)
 	_tips_label = Label.new()
 	_tips_label.position = Vector2(8, 46)
@@ -356,7 +349,7 @@ func _update_hud(dt: float) -> void:
 	var m := int(distance_ahead())
 	var working := state == State.DELIVER
 	_beam.visible = working
-	_arrow.visible = working
+	_arrow.visible = working or m > 60
 	_tips_label.visible = delivered > 0
 	if not working:
 		_goal.text = "■ Tofu shop: stop on the ring to take an order" if m < 60 else ""
@@ -374,13 +367,7 @@ func _update_hud(dt: float) -> void:
 		var r := _route.steer(car.position)
 		_route_pt = r[0]
 		_route_m = r[1]
-	var aim_at := _route_pt if working else target
-	if working and target_distance() < 25.0:
-		aim_at = target   # last stretch: straight at the door
-	var to := Vector2(aim_at.x - car.position.x, aim_at.z - car.position.z)
-	var fwd := Vector2(-sin(car.heading), -cos(car.heading))
-	_arrow.rotation = fwd.angle_to(to)
-	_arrow.add_theme_color_override("font_color", Color(0.9, 0.62, 0.36) if state == State.PICKUP else Color(0.9, 0.88, 0.78))
+	_arrow.col = Color(0.95, 0.66, 0.36) if state == State.PICKUP else Color(0.93, 0.9, 0.8)
 	_tips_label.text = "TIPS ¥%d   (%d delivered)" % [tips, delivered]
 	if _card_t > 0.0:
 		_card_t -= dt
