@@ -64,7 +64,10 @@ var real_physics := true               # F6 (keyboard) swaps back to the old arc
 @export var slide_hold := 0.86         # how much grip a tyre keeps once it's fully sliding (Drift grip)
 @export var max_lock := 0.6            # front wheel angle at walking pace, rad (Steering)
 @export var kick := 0.75               # clutch kick strength when you stamp the gas mid-turn (Drift kick)
-@export var assist := 0.8             # countersteer help, 0..1
+@export var assist := 0.8
+@export var stick_angle := 0.75         # right stick: full tilt = this slide angle, rad (~43 deg) (Drift angle)
+@export var stick_pull := 7.0           # how quickly the car swings to the right-stick angle (Angle pull)
+var _beta_prev := 0.0             # countersteer help, 0..1
 const WB_A := 1.25                     # CG to front axle (m): a touch rear-heavy, like a drift car
 const WB_B := 1.15                     # CG to rear axle (m)
 const CG_H := 0.52                     # CG height (m)
@@ -795,6 +798,14 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 	var delta := steer * minf(lock, 0.7)
 	if not ai and spd > 5.0:   # countersteer help: the front wheels lean into the slide a little on their own
 		delta += -beta * assist * smoothstep(0.08, 0.35, absf(beta)) * (1.0 - 0.6 * absf(steer))
+	# right stick = drift angle: tilt it and the car swings its tail out to that angle and holds it
+	# (+ drift = left, and a left drift means the nose points left of travel: beta negative)
+	var sw := 0.0 if ai else smoothstep(0.12, 0.5, absf(drift)) * smoothstep(5.0, 10.0, spd)
+	var beta_goal := -drift * stick_angle
+	var beta_rate := (beta - _beta_prev) / maxf(dt, 0.001)
+	_beta_prev = beta
+	if sw > 0.0:
+		delta += -beta * 0.35 * sw   # the fronts point down the road while the tail is out
 	delta = clampf(delta, -0.75, 0.75)
 	var steps := 4
 	var h := dt / steps
@@ -842,6 +853,7 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 		lat_r *= 1.0 - 0.65 * hb
 		if _kick_t > 0.0:
 			lat_r *= 0.72
+		lat_r *= 1.0 - 0.5 * sw   # the stick frees the rear so the angle can be held
 		lat_r = maxf(lat_r, rear_max * 0.12)
 		var front_brake := brake * brake_force * m * 0.58 if (brake > 0.05 and u > 0.6) else 0.0
 		# the fronts let go a touch before the rears (stable at the limit); power, the clutch kick,
@@ -867,9 +879,11 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 		var dr := (WB_A * fy_f * cos(delta) - WB_B * fy_r) / iz
 		# keep it a fun car on a thumbstick: past ~45 deg the car resists spinning round
 		# (not with the handbrake up), and yaw is lightly damped
-		if absf(beta) > 0.55 and hb < 0.3:
-			dr += -signf(r) * (absf(beta) - 0.55) * 10.0 * absf(r)
-		if hb < 0.3 and _kick_t <= 0.0:   # yaw damping: the tail settles instead of wagging
+		if absf(beta) > 0.55 + 0.4 * sw and hb < 0.3:
+			dr += -signf(r) * (absf(beta) - 0.55 - 0.4 * sw) * 10.0 * absf(r)
+		if sw > 0.0:   # steer the slide angle toward the stick (more yaw left = beta goes down)
+			dr += sw * (stick_pull * (beta - beta_goal) * 2.0 + 1.6 * beta_rate)
+		if hb < 0.3 and _kick_t <= 0.0 and sw < 0.1:   # yaw damping: the tail settles instead of wagging
 			dr -= r * 0.9 * smoothstep(0.05, 0.3, absf(beta))
 		if hb > 0.0:   # handbrake turn: steer swings the tail, harder with speed
 			dr += steer * hb * 2.6 * smoothstep(3.0, 13.0, spd)
