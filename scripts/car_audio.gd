@@ -15,6 +15,17 @@ var _radio: AudioStreamPlayer
 const STATIONS := ["res://assets/audio/jungle_airy.ogg", "res://assets/audio/jungle.ogg"]
 const STATION_DB := [-7.0, -9.0]           # the airy one is mixed quieter (more dynamics)
 var _station := 0                          # index into STATIONS, or STATIONS.size() for off
+var _idle: AudioStreamPlayer               # a real recorded idle, for when you're crawling or stopped
+var _sfx: AudioStreamPlayer                # ignition / door / window / glass one-shots
+var _sfx2: AudioStreamPlayer
+var _whoosh: AudioStreamPlayer
+var _ghost: AudioStreamPlayer3D            # a car you never see, passing somewhere in the fog
+var _ghost_t := 60.0
+var _ghost_dir := Vector3.ZERO
+var _ghost_side := 1.0
+var _ghost_life := 0.0
+var _warm := 0.0                           # engine fades in after the ignition catches
+var _was_air := false
 var _gear := 0
 var _rpm := IDLE
 var _shift_t := 0.0                          # brief throttle cut while changing gear
@@ -28,8 +39,52 @@ func _ready() -> void:
 	if "--mute" in OS.get_cmdline_user_args():
 		_station = STATIONS.size()
 	_tune()
+	_idle = _loop("res://assets/audio/sfx/idle.wav")
+	_sfx = _one()
+	_sfx2 = _one()
+	_whoosh = _one()
+	_ghost = AudioStreamPlayer3D.new()
+	_ghost.stream = load("res://assets/audio/sfx/driveby.ogg")
+	_ghost.unit_size = 14.0
+	_ghost.max_distance = 140.0
+	_ghost.volume_db = -6.0
+	_ghost.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP
+	_ghost.top_level = true
+	add_child(_ghost)
+	_ghost_t = randf_range(45.0, 90.0)
 	_on.play()
 	_off.play()
+	_idle.play()
+	play("ignition", -6.0)                  # turn the key
+
+
+func _one() -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	add_child(p)
+	return p
+
+
+## One-shot car sounds: ignition, door, window, glass.
+func play(what: String, db := 0.0, pitch := 1.0) -> void:
+	var p := _sfx if not _sfx.playing else _sfx2
+	p.stream = load("res://assets/audio/sfx/%s.ogg" % what)
+	p.volume_db = db
+	p.pitch_scale = pitch
+	p.play()
+
+
+## Swapping cars: door shuts, key turns.
+func swapped() -> void:
+	play("door", -4.0)
+	_warm = -0.5
+	get_tree().create_timer(0.45).timeout.connect(func(): play("ignition", -7.0))
+
+
+## A thump against a guardrail; a really hard one takes a window with it.
+func hit(speed_into: float) -> void:
+	if speed_into > 11.0:
+		play("glass", -5.0)
+	play("door", lerpf(-16.0, -4.0, clampf((speed_into - 2.0) / 9.0, 0.0, 1.0)), randf_range(0.7, 0.85))
 
 
 func _loop(path: String) -> AudioStreamPlayer:
@@ -87,7 +142,47 @@ func _process(dt: float) -> void:
 	var pitch := _rpm / REC_RPM
 	_on.pitch_scale = pitch
 	_off.pitch_scale = pitch
+	_warm = minf(_warm + dt / 1.4, 1.0)
+	var warm := clampf(_warm - 0.6, 0.0, 0.4) / 0.4          # engine comes in as the ignition catches
+	# the recorded idle carries the low revs; the synth takes over as they climb
+	var lo := 1.0 - clampf((_rpm - IDLE - 300.0) / 1400.0, 0.0, 1.0)
+	_idle.pitch_scale = clampf(_rpm / IDLE, 0.8, 1.9)
+	_idle.volume_db = -11.0 + linear_to_db(maxf(lo * warm, 0.0001))
+	var hi := maxf(1.0 - lo, 0.0001) * warm
+	_air_whoosh(f)
+	_ghost_car(dt)
 	var load_on := clampf(thr, 0.0, 1.0)
 	var level := lerpf(-26.0, -15.0, clampf((_rpm - IDLE) / (REDLINE - IDLE), 0.0, 1.0))
-	_on.volume_db = level + linear_to_db(maxf(load_on, 0.001)) * 0.5
-	_off.volume_db = level - 3.0 + linear_to_db(maxf(1.0 - load_on, 0.001)) * 0.5
+	_on.volume_db = level + linear_to_db(maxf(load_on, 0.001)) * 0.5 + linear_to_db(hi)
+	_off.volume_db = level - 3.0 + linear_to_db(maxf(1.0 - load_on, 0.001)) * 0.5 + linear_to_db(hi)
+
+
+## Wind rush when you launch off a crest at speed.
+func _air_whoosh(f: float) -> void:
+	if car.airborne and not _was_air and f > 18.0 and not _whoosh.playing:
+		_whoosh.stream = load("res://assets/audio/sfx/swoosh.ogg")
+		_whoosh.volume_db = -10.0
+		_whoosh.pitch_scale = randf_range(0.85, 1.05)
+		_whoosh.play()
+	_was_air = car.airborne
+
+
+## Every minute or two, an unseen car passes somewhere out in the fog. Never there when you look.
+func _ghost_car(dt: float) -> void:
+	if _ghost_life > 0.0:
+		_ghost_life -= dt
+		_ghost.global_position += _ghost_dir * 32.0 * dt
+		return
+	_ghost_t -= dt
+	if _ghost_t > 0.0:
+		return
+	_ghost_t = randf_range(70.0, 150.0)
+	var fwd := -car.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var side := fwd.cross(Vector3.UP) * (1.0 if randf() < 0.5 else -1.0)
+	_ghost_dir = -fwd if randf() < 0.6 else fwd
+	_ghost_life = 3.6
+	_ghost.global_position = car.global_position + side * randf_range(18.0, 30.0) - _ghost_dir * 55.0 + Vector3.UP
+	_ghost.pitch_scale = randf_range(0.85, 1.05)
+	_ghost.play()

@@ -79,15 +79,16 @@ var _heave := 0.0
 var _heave_v := 0.0
 var _f_last := 0.0
 var fx: CarFx
+var audio: CarAudio
 var _wheels: Array[Node3D] = []
 var _front: Array[Node3D] = []
 
 
 func _ready() -> void:
 	_build_visual()
-	var au := CarAudio.new()
-	au.car = self
-	add_child(au)
+	audio = CarAudio.new()
+	audio.car = self
+	add_child(audio)
 
 
 ## The moving body (sprung, pitched and rolled), for cameras that ride on it.
@@ -98,6 +99,8 @@ func body() -> Node3D:
 ## Swap to the next car in the garage, in place (keeps speed, heading, everything).
 func next_car() -> void:
 	Cars.next()
+	if audio:
+		audio.swapped()
 	_build_visual()
 	car_changed.emit(Cars.spec()["name"])
 

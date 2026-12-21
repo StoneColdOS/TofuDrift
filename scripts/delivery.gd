@@ -164,6 +164,8 @@ func start_carrying(kind: String) -> void:
 func _pick_up() -> void:
 	var kind: String = _kinds[_orders % _kinds.size()] if _orders < _kinds.size() else _kinds[randi() % _kinds.size()]
 	_orders += 1
+	if car.audio:
+		car.audio.play("window", -8.0)       # window down, bag in, window up
 	food.new_order(kind)
 	food.visible = true
 	# a house that isn't right next door and isn't the last one
@@ -201,6 +203,8 @@ func _deliver() -> void:
 		speed_bonus = int(round(base * 0.4 * spare / 10.0)) * 10
 	var tip := maxi(cond_tip + speed_bonus, 0)
 	tips += tip
+	if car.audio:
+		car.audio.play("window", -8.0)
 	delivered += 1
 	var lines: Array = REACTIONS[cond]
 	var quote: String = lines[randi() % lines.size()]

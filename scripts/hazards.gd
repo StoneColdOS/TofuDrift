@@ -272,6 +272,8 @@ func _edges() -> void:
 			_glance(r, i, clampf(vn / 8.0, 0.25, 0.8))
 			if vn > 1.5 and _rail_cool <= 0.0:
 				_jolt(clampf(vn / 14.0, 0.1, 1.0), clampf(vn / 20.0, 0.1, 0.8))
+				if car.audio and vn > 3.0:
+					car.audio.hit(vn)
 				_rail_cool = 0.25
 
 
