@@ -67,7 +67,7 @@ func _draw() -> void:
 func _job_note(rr: Rect2, o: Dictionary, tilt: float, lift: float) -> void:
 	var t: String = o["type"]
 	var c: Vector2 = rr.get_center()
-	var s := 1.0 + 0.06 * lift
+	var s := 1.0 + 0.06 * lift + 0.022 * lift * sin(Time.get_ticks_msec() * 0.004)   # the note you're on breathes
 	draw_set_transform(c + Vector2(-2.0 * lift, -2.0 * lift), tilt * (1.0 - lift), Vector2(s, s))
 	var local := Rect2(-rr.size * 0.5, rr.size)
 	if lift > 0.05:

@@ -33,8 +33,7 @@ var buildings: Array[Vector3] = []  # footprints to keep trees out of
 var car: Car
 var rng := RandomNumberGenerator.new()
 var shop_xf := Transform3D.IDENTITY
-var gramps_xf := Transform3D.IDENTITY
-var _gramps: GrampsNPC
+
 var shop_road := "main"
 var shop_i := 0
 # the big loop the demo autopilot drives: pass -> summit -> river (down) -> main street
@@ -668,12 +667,7 @@ func _tofu_shop() -> void:
 	shop.transform = shop_xf
 	add_child(shop)
 	Psx.convert_tree(shop)
-	# Gramps keeps an eye on the place from beside the door
-	gramps_xf = Transform3D(shop_xf.basis, shop_xf * Vector3(3.1, 0.0, SHOP_DEPTH * 0.5 + 1.1))
-	gramps_xf.origin.y = Terrain.height(gramps_xf.origin.x, gramps_xf.origin.z)
-	_gramps = GrampsNPC.new()
-	_gramps.transform = gramps_xf
-	add_child(_gramps)
+
 	for m in shop.find_children("light_*", "", true, false):
 		var n := String(m.name)
 		var l := OmniLight3D.new()
@@ -902,7 +896,6 @@ func _hud() -> void:
 	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.72, 0.72, 0.68))
 	_codec = Codec.new()
 	layer.add_child(_codec)
-	_codec.visible = false   # no character dialog box: the food sits on the left, the gear stick on the right
 	_food = FoodBox.new()
 	_food.position = Vector2(6, 92)
 	for a in OS.get_cmdline_user_args():
@@ -930,8 +923,7 @@ func _hud() -> void:
 	add_child(_hazards)
 	_hazards.build()
 	_hazards.add_box(shop_xf, Vector2(5.0, SHOP_DEPTH * 0.5))   # don't drive into the shop
-	_hazards.add_box(gramps_xf, Vector2(0.5, 0.5))               # ...or Gramps
-	_gramps.car = car
+
 	for xf in _shop_boxes:
 		_hazards.add_box(xf, Vector2(4.7, 3.2))
 	_delivery = Delivery.new()

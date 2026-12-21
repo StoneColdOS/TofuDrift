@@ -13,13 +13,13 @@ const DRIVER_SCALE := 0.75   # ~1.4 m: the hatch is a little small, so is everyo
 const SEAT := Vector3(-0.36, 0.62, -0.12)
 const PELVIS_HEIGHT := 0.92   # pelvis height in the driver file, before scaling (monkey: 1.23)
 
-@export var accel := 8.9
-@export var max_speed := 32.5          # m/s (~117 km/h)
+@export var accel := 9.12
+@export var max_speed := 33.3          # m/s (~120 km/h)
 @export var brake_force := 22.0
 @export var reverse_max := 8.0
 @export var steer_rate := 1.0          # rad/s from the left stick
 @export var drift_rate := 1.9          # rad/s from the right stick
-@export var grip := 44.0               # how fast sideways slip dies (m/s^2)
+@export var grip := 47.0               # how fast sideways slip dies (m/s^2)
 @export var drift_grip := 8.0          # grip while the drift stick is held
 ## Conventional controls: the car breaks into a drift by itself when you flick hard into a corner
 ## at speed, or tap the brake while turning. The right stick still adds extra angle on top.
