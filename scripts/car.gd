@@ -61,10 +61,10 @@ var handbrake := 0.0                   # 0..1: rear wheels locked
 var real_physics := true               # F6 (keyboard) swaps back to the old arcade model
 @export var power := 125.0             # engine power, as acceleration x speed (sets the top end)
 @export var mu := 1.06                 # tyre grip on tarmac (Grip)
-@export var slide_hold := 0.72         # how much grip a tyre keeps once it's fully sliding (Drift grip)
+@export var slide_hold := 0.86         # how much grip a tyre keeps once it's fully sliding (Drift grip)
 @export var max_lock := 0.6            # front wheel angle at walking pace, rad (Steering)
-@export var kick := 1.0                # clutch kick strength when you stamp the gas mid-turn (Drift kick)
-@export var assist := 0.55             # countersteer help, 0..1
+@export var kick := 0.75               # clutch kick strength when you stamp the gas mid-turn (Drift kick)
+@export var assist := 0.8             # countersteer help, 0..1
 const WB_A := 1.25                     # CG to front axle (m): a touch rear-heavy, like a drift car
 const WB_B := 1.15                     # CG to rear axle (m)
 const CG_H := 0.52                     # CG height (m)
@@ -835,13 +835,13 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 			drive = lerpf(drive, -signf(u) * rear_max * 0.42, hb)
 		# the rear's grip circle: what's left for cornering after drive/brake/lock
 		var use := clampf(absf(drive) / rear_max, 0.0, 1.0)
-		var lat_r := rear_max * (1.0 - 0.42 * use * use)      # the grip circle, softened so the gas alone stays tidy
-		lat_r *= 1.0 - 0.3 * spin                             # spinning tyres hold less sideways
+		var lat_r := rear_max * 1.22 * (1.0 - 0.18 * use * use)      # the grip circle, softened so the gas alone stays tidy
+		lat_r *= 1.0 - 0.15 * spin                             # spinning tyres hold less sideways
 		# deep in a slide the rears find their feet again, so it flows out instead of crabbing
-		lat_r *= 1.0 + 0.7 * smoothstep(0.5, 1.1, absf(beta)) * (1.0 - hb)
+		lat_r *= 1.0 + 1.1 * smoothstep(0.2, 0.7, absf(beta)) * (1.0 - hb)
 		lat_r *= 1.0 - 0.65 * hb
 		if _kick_t > 0.0:
-			lat_r *= 0.58
+			lat_r *= 0.72
 		lat_r = maxf(lat_r, rear_max * 0.12)
 		var front_brake := brake * brake_force * m * 0.58 if (brake > 0.05 and u > 0.6) else 0.0
 		# the fronts let go a touch before the rears (stable at the limit); power, the clutch kick,
@@ -867,8 +867,10 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 		var dr := (WB_A * fy_f * cos(delta) - WB_B * fy_r) / iz
 		# keep it a fun car on a thumbstick: past ~45 deg the car resists spinning round
 		# (not with the handbrake up), and yaw is lightly damped
-		if absf(beta) > 0.75 and hb < 0.3:
-			dr += -signf(r) * (absf(beta) - 0.75) * 6.0 * absf(r)
+		if absf(beta) > 0.55 and hb < 0.3:
+			dr += -signf(r) * (absf(beta) - 0.55) * 10.0 * absf(r)
+		if hb < 0.3 and _kick_t <= 0.0:   # yaw damping: the tail settles instead of wagging
+			dr -= r * 0.9 * smoothstep(0.05, 0.3, absf(beta))
 		if hb > 0.0:   # handbrake turn: steer swings the tail, harder with speed
 			dr += steer * hb * 2.6 * smoothstep(3.0, 13.0, spd)
 		if flying:

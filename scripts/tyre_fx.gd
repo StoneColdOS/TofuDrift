@@ -110,7 +110,7 @@ func _process(dt: float) -> void:
 	var on_ground := not car.airborne
 	var spd := car.vel.length()
 	# smoke: heavy rear slip at speed, or a burnout
-	var smoke := clampf((rs - 3.0) / 9.0, 0.0, 1.0) if on_ground and spd > 2.0 else 0.0
+	var smoke := clampf((rs - 5.0) / 9.0, 0.0, 1.0) if on_ground and spd > 2.0 else 0.0
 	for k in mini(rear.size(), 2):
 		var p := _smoke[k]
 		p.global_position = rear[k].global_position + Vector3(0, -0.2, 0)
@@ -119,11 +119,11 @@ func _process(dt: float) -> void:
 	# marks
 	if on_ground:
 		for w in rear:
-			_mark(w, clampf((rs - 2.0) / 7.0, 0.0, 1.0))
+			_mark(w, clampf((rs - 4.0) / 7.0, 0.0, 1.0))
 		for w in front:
 			_mark(w, clampf((fs - 3.0) / 8.0, 0.0, 1.0) * 0.8)
 	# squeal: rises with the slide, pitch with it too
-	var want := clampf(maxf(rs - 2.0, fs - 3.0) / 8.0, 0.0, 1.0) * (1.0 if on_ground and spd > 3.0 else 0.0)
+	var want := clampf(maxf(rs - 4.0, fs - 4.0) / 8.0, 0.0, 1.0) * (1.0 if on_ground and spd > 3.0 else 0.0)
 	_sq = lerpf(_sq, want, 1.0 - exp(-10.0 * dt))
 	_squeal.volume_db = -14.0 + linear_to_db(maxf(_sq, 0.0005))
 	_squeal.pitch_scale = 0.88 + 0.25 * _sq + 0.05 * sin(Time.get_ticks_msec() * 0.011)
