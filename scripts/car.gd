@@ -64,7 +64,7 @@ var real_physics := true               # F6 (keyboard) swaps back to the old arc
 @export var slide_hold := 0.8         # how much grip a tyre keeps once it's fully sliding (Drift grip)
 @export var max_lock := 0.6            # front wheel angle at walking pace, rad (Steering)
 @export var kick := 0.9                # clutch kick strength when you stamp the gas mid-turn (Drift kick)
-@export var assist := 0.8
+@export var assist := 0.6
 @export var stick_angle := 0.75         # right stick: full tilt = this slide angle, rad (~43 deg) (Drift angle)
 @export var stick_pull := 7.0           # how quickly the car swings to the right-stick angle (Angle pull)
 var _beta_prev := 0.0             # countersteer help, 0..1
@@ -801,7 +801,10 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 	# right stick = drift angle: tilt it and the car swings its tail out to that angle and holds it
 	# (+ drift = left, and a left drift means the nose points left of travel: beta negative)
 	var sw := 0.0 if ai else smoothstep(0.12, 0.5, absf(drift)) * smoothstep(5.0, 10.0, spd)
-	var beta_goal := -drift * stick_angle
+	# the stick only says HOW MUCH angle; the turn (left stick) says which way, so it can never
+	# throw you the wrong way. No steer: deepen whatever slide you're already in.
+	var d_dir := signf(steer) if absf(steer) > 0.15 else (-signf(beta) if absf(beta) > 0.05 else signf(drift))
+	var beta_goal := -d_dir * absf(drift) * stick_angle
 	var beta_rate := (beta - _beta_prev) / maxf(dt, 0.001)
 	_beta_prev = beta
 	if sw > 0.0:
@@ -849,7 +852,7 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 		var lat_r := rear_max * 1.12 * (1.0 - 0.28 * use * use)      # the grip circle, softened so the gas alone stays tidy
 		lat_r *= 1.0 - 0.15 * spin                             # spinning tyres hold less sideways
 		# deep in a slide the rears find their feet again, so it flows out instead of crabbing
-		lat_r *= 1.0 + 0.8 * smoothstep(0.3, 0.8, absf(beta)) * (1.0 - hb)
+		lat_r *= 1.0 + 0.5 * smoothstep(0.3, 0.8, absf(beta)) * (1.0 - hb)
 		lat_r *= 1.0 - 0.65 * hb
 		if _kick_t > 0.0:
 			lat_r *= 0.64
@@ -885,6 +888,8 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 			dr += sw * (stick_pull * (beta - beta_goal) * 2.0 + 1.6 * beta_rate)
 		if hb < 0.3 and _kick_t <= 0.0 and sw < 0.1:   # yaw damping: the tail settles instead of wagging
 			dr -= r * 0.5 * smoothstep(0.1, 0.35, absf(beta))
+		if hb < 0.3 and sw < 0.1:   # no snap-back: as a slide unwinds near straight, ease it in instead of whipping past
+			dr += 1.4 * beta_rate * (1.0 - smoothstep(0.25, 0.6, absf(beta))) * smoothstep(4.0, 9.0, spd)
 		if hb > 0.0:   # handbrake turn: steer swings the tail, harder with speed
 			dr += steer * hb * 2.6 * smoothstep(3.0, 13.0, spd)
 		if flying:
