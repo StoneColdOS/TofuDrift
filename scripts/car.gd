@@ -67,7 +67,16 @@ var real_physics := true               # F6 (keyboard) swaps back to the old arc
 @export var assist := 0.6
 @export var stick_angle := 0.75         # right stick: full tilt = this slide angle, rad (~43 deg) (Drift angle)
 @export var stick_pull := 7.0           # how quickly the car swings to the right-stick angle (Angle pull)
-var _beta_prev := 0.0             # countersteer help, 0..1
+var _beta_prev := 0.0
+# arcade drift: once a drift starts, the left stick picks the direction and the curve,
+# the right stick picks the angle. Nothing in the tyres can flip it the other way.
+var drifting := false
+var _d_dir := 0.0        # +1 = drifting left, -1 = right
+var _d_exit := false     # unwinding back to grip
+@export var drift_base := 0.38     # angle a drift settles at with the right stick centred, rad (~22 deg) (Drift angle)
+@export var drift_stick := 0.42    # extra angle at full right-stick tilt, rad (~24 deg more)
+@export var drift_turn := 0.8      # how hard the left stick bends the line mid-drift, rad/s (Drift steering)
+@export var drift_swing := 4.0     # how fast the car swings to the angle you ask for (Angle pull)             # countersteer help, 0..1
 const WB_A := 1.25                     # CG to front axle (m): a touch rear-heavy, like a drift car
 const WB_B := 1.15                     # CG to rear axle (m)
 const CG_H := 0.52                     # CG height (m)
@@ -800,7 +809,7 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 		delta += -beta * assist * smoothstep(0.08, 0.35, absf(beta)) * (1.0 - 0.6 * absf(steer))
 	# right stick = drift angle: tilt it and the car swings its tail out to that angle and holds it
 	# (+ drift = left, and a left drift means the nose points left of travel: beta negative)
-	var sw := 0.0 if ai else smoothstep(0.12, 0.5, absf(drift)) * smoothstep(5.0, 10.0, spd)
+	var sw := 0.0
 	# the stick only says HOW MUCH angle; the turn (left stick) says which way, so it can never
 	# throw you the wrong way. No steer: deepen whatever slide you're already in.
 	var d_dir := signf(steer) if absf(steer) > 0.15 else (-signf(beta) if absf(beta) > 0.05 else signf(drift))
@@ -810,6 +819,8 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 	if sw > 0.0:
 		delta += -beta * 0.35 * sw   # the fronts point down the road while the tail is out
 	delta = clampf(delta, -0.75, 0.75)
+	var sp_pre := sqrt(u * u + v * v)
+	_drift_state(dt, spd, throttle, steer, drift, hb)
 	var steps := 4
 	var h := dt / steps
 	var m := 1150.0
@@ -916,6 +927,26 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 		u = clampf(u, -reverse_max, max_speed + 2.0)
 		rs_acc += absf(v - WB_B * r) + spin * 6.0 + (hb * absf(u) * 0.6)
 		fs_acc += absf(v + WB_A * r - u * tan(delta)) * 0.5 + (front_brake / m) * 0.15
+	if drifting and not flying:
+		# arcade drift: speed carries, the line bends with the left stick, the body holds the angle
+		var b_cur := atan2(v, maxf(u, 0.5))
+		var want := 0.0
+		if not _d_exit:
+			var counter := absf(steer) if signf(steer) == -_d_dir else 0.0
+			want = clampf(drift_base + drift_stick * absf(drift) + 0.1 * throttle - 0.3 * counter, 0.12, 0.85)
+		var b_new := lerpf(b_cur, -_d_dir * want, 1.0 - exp(-drift_swing * dt))
+		var w_path := _d_dir * 0.3 + steer * drift_turn
+		if _d_exit:
+			w_path = steer * drift_turn * 0.7
+		r = w_path - (b_new - b_cur) / maxf(dt, 0.001)
+		var sp := sp_pre + dt * (throttle * 3.6 - 1.4 - brake * 9.0 - hb * 3.0 - 0.0012 * sp_pre * sp_pre)
+		sp = clampf(sp, 0.0, max_speed)
+		u = sp * cos(b_new)
+		v = sp * sin(b_new)
+		rs_acc = steps * (absf(v) + 2.0)
+		if _d_exit and absf(b_new) < 0.06:
+			drifting = false
+			_d_exit = false
 	rear_slip = rs_acc / steps if not flying else 0.0
 	front_slip = fs_acc / steps if not flying else 0.0
 	wheelspin = clampf(rear_slip / 10.0, 0.0, 1.0)
@@ -945,6 +976,30 @@ func _tyre_physics(dt: float, throttle: float, brake: float, steer: float, drift
 		heat = 0.35
 		heat_maxed.emit()
 	_animate(dt, delta / 0.42, u, -v)
+
+
+func _drift_state(dt: float, spd: float, throttle: float, steer: float, drift: float, hb: float) -> void:
+	if ai:
+		drifting = false
+		return
+	if not drifting:
+		var asks := absf(drift) > 0.25 or _kick_t > 0.0 or (hb > 0.5 and absf(steer) > 0.3)
+		var dir := signf(steer) if absf(steer) > 0.12 else 0.0   # only the left stick picks the side
+		if asks and dir != 0.0 and spd > 7.0:
+			drifting = true
+			_d_exit = false
+			_d_dir = dir
+		return
+	if spd < 4.0:
+		drifting = false
+		_d_exit = false
+		return
+	# flick the left stick hard the other way to switch sides (a transition)
+	if absf(steer) > 0.75 and signf(steer) == -_d_dir and absf(drift) < 0.25 and throttle < 0.5:
+		_d_dir = -_d_dir
+	# let go of everything and it straightens out
+	var holding := absf(drift) > 0.15 or throttle > 0.3 or hb > 0.3 or (absf(steer) > 0.25 and signf(steer) == _d_dir)
+	_d_exit = not holding
 
 
 func rear_wheels() -> Array[Node3D]:
