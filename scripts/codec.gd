@@ -33,6 +33,7 @@ var _speaking_left := true
 
 func _ready() -> void:
 	size = Vector2(W, H)
+	scale = Vector2(0.72, 0.72)   # smaller, tucked in the corner
 	position = Vector2(_home_x(), -90.0)
 	var panel := Panel.new()
 	panel.size = Vector2(W, H)
@@ -81,11 +82,11 @@ func _portrait(at: Vector2) -> TextureRect:
 ## Top centre, under the route arrow: never over the car, the food or the controls.
 func _home_x() -> float:
 	var w: float = get_viewport_rect().size.x / InputSetup.ui_scale()
-	return w * 0.5 - W * 0.5
+	return w - W * scale.x - 6.0   # top-right corner, out of the way of the road
 
 
 func _shown_y() -> float:
-	return 56.0
+	return 6.0
 
 
 func say(who: String, line: String) -> void:

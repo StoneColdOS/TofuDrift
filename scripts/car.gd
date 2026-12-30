@@ -78,6 +78,7 @@ var _st_align := 1.0          # how hard a slide lines itself back up
 var _st_kick := 1.8           # yaw kick on entry
 var _style_lbl: Label
 var _d_side := 0.0           # touge drift: +1 left, -1 right, locked on entry so it can never flip
+var _d_speed := 0.0          # speed going into the drift: the slide carries it, never adds to it
 var _d_flat := 0.0           # how long the drift has been not really sideways
 var drift_score := 0.0       # running score for the current drift (HUD)
 var drift_last := 0.0        # score of the drift that just ended
@@ -417,6 +418,7 @@ func _physics_process(dt: float) -> void:
 			entry = true   # the right stick can throw it in too
 		if entry and _d_side == 0.0:
 			_d_side = signf(steer)
+			_d_speed = f
 			yaw_rate += _d_side * _st_kick * (0.6 if brake > 0.25 else 1.0)   # the tail steps out
 		if entry:
 			_auto = 0.95
@@ -457,7 +459,7 @@ func _physics_process(dt: float) -> void:
 	if manual and not ai:
 		f = _manual_drive(f, throttle, brake, flying, dt)
 	else:
-		f += throttle * accel * (1.0 + 0.8 * _punch) * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
+		f += throttle * accel * (1.0 - clampf(f / max_speed, 0.0, 1.0) * 0.7) * dt
 		if not flying and f > 0.0:
 			f = move_toward(f, 0.0, engine_brake * (1.0 - throttle) * clampf(f / 3.0, 0.0, 1.0) * dt)   # engine braking
 		if brake > 0.0:
@@ -491,7 +493,10 @@ func _physics_process(dt: float) -> void:
 		# momentum carries through: part of the sideways speed the tyres scrub off comes back as
 		# forward speed, so a drift flows through the corner instead of bogging down
 		if f > 1.0:
-			f = minf(f + absf(l0 - l) * (0.55 * smoothstep(0.1, 0.4, drift_amount) + 0.25 * throttle * _punch), max_speed)   # only slides carry speed
+			# a slide keeps its speed, but never gains any: no launch out of a drift
+			var cap := maxf(_d_speed, 0.0) if _d_side != 0.0 else max_speed
+			if f < cap:
+				f = minf(f + absf(l0 - l) * 0.5 * smoothstep(0.1, 0.4, drift_amount), cap)
 
 	var speed_factor := clampf(absf(f) / 10.0, 0.0, 1.0) * (1.0 if f >= 0.0 else -1.0)
 	if hb > 0.0 and _d_side == 0.0:   # mid handbrake turn the car keeps rotating the same way, even once it's sliding backwards
@@ -851,7 +856,7 @@ func _manual_drive(f: float, throttle: float, brake: float, flying: bool, dt: fl
 		# torque: weak when lugging a tall gear, strong through the middle, gone at the limiter
 		var torque := clampf(0.45 + 1.4 * rn, 0.45, 1.0) * (1.0 - smoothstep(0.94, 1.0, rn))
 		if not flying:
-			f += thr * accel * GEAR_PULL[gear - 1] * torque * (1.0 + 0.8 * _punch) * dt
+			f += thr * accel * GEAR_PULL[gear - 1] * torque * dt
 			if f > 0.0:   # engine braking, harder in the low gears
 				f = move_toward(f, 0.0, engine_brake * (0.5 + 0.5 * GEAR_PULL[gear - 1]) * (1.0 - thr) * clampf(f / 3.0, 0.0, 1.0) * dt)
 		var free := IDLE_RPM + thr * 2200.0               # clutch slipping off the line
