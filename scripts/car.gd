@@ -77,6 +77,11 @@ var _st_hold := 1.0           # how long a drift lasts once you're in it (higher
 var _st_align := 1.0          # how hard a slide lines itself back up
 var _st_kick := 1.8           # yaw kick on entry
 var _style_lbl: Label
+var _d_side := 0.0           # touge drift: +1 left, -1 right, locked on entry so it can never flip
+var _d_flat := 0.0           # how long the drift has been not really sideways
+var drift_score := 0.0       # running score for the current drift (HUD)
+var drift_last := 0.0        # score of the drift that just ended
+signal drift_ended(score: float)
 # arcade drift: once a drift starts, the left stick picks the direction and the curve,
 # the right stick picks the angle. Nothing in the tyres can flip it the other way.
 var drifting := false
@@ -140,8 +145,7 @@ var _front: Array[Node3D] = []
 
 
 func _ready() -> void:
-	if not ai:
-		_make_style_label.call_deferred()
+	set_style(1)
 	_build_visual()
 	audio = CarAudio.new()
 	audio.car = self
@@ -377,8 +381,7 @@ func _physics_process(dt: float) -> void:
 		_steer_s = move_toward(_steer_s, shaped, rate * dt)
 		steer = _steer_s
 
-	if Input.is_action_just_pressed("toggle_physics") or (Input.is_action_just_pressed("drift_style") and not ai):
-		set_style((style + 1) % STYLES.size())
+	var rs_mag := absf(drift) if not ai else 0.0
 	if not ai and absf(drift) > 0.0:
 		# right stick = HOW MUCH angle only; the side comes from the left stick (or the slide you're in),
 		# so pushing it "the wrong way" can never throw the car the wrong way
@@ -399,26 +402,50 @@ func _physics_process(dt: float) -> void:
 	if auto_drift and not ai:
 		# Pedal drifting: turning, then stamp on the gas, and the tail steps out and the car
 		# fires off the way the nose points. Keep your foot in to hold the slide, lift to grip up.
-		if _st_stab and stab and absf(steer) > 0.35 and f > 7.0 and not airborne:
-			_auto = clampf(0.55 + absf(steer) * 0.45, 0.0, 1.0)
+		# three ways in, all while steering: tap the brake, stamp the gas, or pull the handbrake.
+		# The side is locked to the way you were steering, so the drift can't flip on you.
+		var into := absf(steer) > 0.2 and (signf(steer) == _d_side or _d_side == 0.0)
+		var entry := false
+		if _st_stab and stab and absf(steer) > 0.3 and f > 8.0 and not airborne:
 			_punch = 1.0
+			entry = true
+		elif brake > 0.25 and absf(steer) > 0.3 and f > _st_brake:
+			entry = true
+		elif hb > 0.5 and absf(steer) > 0.3 and f > 8.0:
+			entry = true
+		elif rs_mag > 0.35 and absf(steer) > 0.12 and f > 9.0 and _d_side == 0.0:
+			entry = true   # the right stick can throw it in too
+		if entry and _d_side == 0.0:
+			_d_side = signf(steer)
+			yaw_rate += _d_side * _st_kick * (0.6 if brake > 0.25 else 1.0)   # the tail steps out
+		if entry:
+			_auto = 0.95
 			_power_slide = true
-			yaw_rate += signf(steer) * _st_kick                 # the rear kicks round
-		elif brake > 0.3 and absf(steer) > 0.35 and f > _st_brake:
-			if _auto < 0.5:
-				yaw_rate += signf(steer) * _st_kick * 0.6        # brake tap: the nose tucks in, the tail steps out
-			_auto = 0.9
-			_power_slide = true
-		elif (throttle > 0.4 or style == 1) and absf(steer) > 0.2:
-			_auto = move_toward(_auto, 0.0, dt * 0.35 / _st_hold)   # steering into it: the slide holds
+		elif _d_side != 0.0 and (throttle > 0.3 or into):
+			_auto = move_toward(_auto, 0.0, dt * 0.35 / _st_hold)   # gas or steering into it: the drift holds
+		elif _d_side != 0.0 and absf(steer) > 0.5 and signf(steer) == -_d_side:
+			_auto = move_toward(_auto, 0.0, dt * 2.2)   # counter-steer hard and lift: you straighten out
 		else:
-			_auto = move_toward(_auto, 0.0, dt * (2.5 if throttle < 0.2 else 1.2) / sqrt(_st_hold))   # straighten up and it grips
+			_auto = move_toward(_auto, 0.0, dt * (1.6 if throttle < 0.2 else 1.0) / sqrt(_st_hold))
 		# the slide follows your steering: keep turning to hold it, counter-steer to catch it
+		# a drift that isn't sideways any more (hit something, or caught it) is over
+		if _d_side != 0.0:
+			var sideways := slide_angle * _d_side > 0.1
+			_d_flat = 0.0 if (sideways or entry) else _d_flat + dt
+			if _d_flat > 0.5 or f < 6.0:
+				_auto = 0.0
 		if _auto < 0.1:
 			_power_slide = false
-		drift = clampf(drift + steer * _auto * (0.95 if _power_slide else 0.22), -1.0, 1.0)
+			if _d_side != 0.0:
+				_d_side = 0.0
+				if drift_score > 50.0:
+					drift_last = drift_score
+					drift_ended.emit(drift_score)
+				drift_score = 0.0
+		if _d_side != 0.0:
+			drift = _d_side * clampf(_auto * 0.55 + rs_mag * 0.45, 0.0, 1.0)
 
-	if hb > 0.0:
+	if hb > 0.0 and _d_side == 0.0:
 		drift = clampf(drift + steer * hb * 1.0, -1.0, 1.0)     # the tail comes round the way you steer
 	var flying := airborne and air_time > 0.08
 	if flying:
@@ -467,7 +494,7 @@ func _physics_process(dt: float) -> void:
 			f = minf(f + absf(l0 - l) * (0.55 * smoothstep(0.1, 0.4, drift_amount) + 0.25 * throttle * _punch), max_speed)   # only slides carry speed
 
 	var speed_factor := clampf(absf(f) / 10.0, 0.0, 1.0) * (1.0 if f >= 0.0 else -1.0)
-	if hb > 0.0:   # mid handbrake turn the car keeps rotating the same way, even once it's sliding backwards
+	if hb > 0.0 and _d_side == 0.0:   # mid handbrake turn the car keeps rotating the same way, even once it's sliding backwards
 		speed_factor = lerpf(speed_factor, clampf(vel.length() / 10.0, 0.0, 1.0), hb)
 	# steering calms down at high speed (stable on the straights), and bites harder with weight
 	# on the nose: brake into a bend and the car tucks in (trail braking)
@@ -478,9 +505,18 @@ func _physics_process(dt: float) -> void:
 	var over_d := over if signf(drift) == signf(-slide_angle) else 0.0
 	var over_s := over * 0.8 if signf(steer) == signf(-slide_angle) else 0.0   # steering into it can't spin you either
 	steer_gain = steer_k
-	var target_yaw := (steer * steer_k * (1.0 - over_s) + drift * drift_rate * (1.0 - over_d)) * speed_factor
+	var drift_yaw := 0.0 if _d_side != 0.0 else drift   # mid-drift the angle hold below does the rotating
+	var target_yaw := (steer * steer_k * (1.0 - over_s) + drift_yaw * drift_rate * (1.0 - over_d)) * speed_factor
+	# touge assist: mid-drift the game holds the angle for you (the left stick bends the line, the
+	# right stick asks for more angle), so you steer in and out like the arcade
+	if _d_side != 0.0 and not flying and f > 4.0:
+		var goal := (0.42 + 0.3 * rs_mag + 0.12 * clampf(steer * _d_side, 0.0, 1.0)) * smoothstep(0.08, 0.45, _auto)
+		var cur := slide_angle * _d_side
+		target_yaw += _d_side * (goal - cur) * 5.0
+		drift_score += dt * absf(f) * 3.6 * clampf(cur, 0.0, 1.0) * 1.2
 	# handbrake turn: the faster you're going, the harder the tail swings - no speed, no swing
-	target_yaw += steer * 1.7 * hb * smoothstep(3.0, 13.0, vel.length())
+	if _d_side == 0.0:
+		target_yaw += steer * 1.7 * hb * smoothstep(3.0, 13.0, vel.length())
 	# a car that's sliding wants to line back up with where it's going; the more grip, the more
 	# it does - this is what makes the catch feel smooth instead of snapping straight
 	align_yaw = 0.0
@@ -522,7 +558,7 @@ func set_style(i: int) -> void:
 	_st_stab = true; _st_brake = 14.0; _st_hold = 1.0; _st_align = 1.0; _st_kick = 1.8
 	match i:
 		1:   # Initial D: tap the brake mid-turn, the car locks into a held line, gas carries it
-			drift_grip = 3.5; drift_rate = 1.7; _st_stab = false; _st_brake = 11.0
+			drift_grip = 3.5; drift_rate = 1.7; _st_stab = true; _st_brake = 10.0
 			_st_hold = 2.6; _st_align = 0.4; _st_kick = 1.9
 		2:   # Underground: sharp turn-in, quick snappy drifts off the brake or the gas
 			steer_rate = 1.3; grip = 52.0; drift_grip = 10.0; drift_rate = 2.3
@@ -530,7 +566,7 @@ func set_style(i: int) -> void:
 		3:   # Easy Delivery: planted and chill, only the handbrake really slides it
 			grip = 60.0; drift_grip = 14.0; drift_rate = 1.4; steer_rate = 1.1
 			_st_stab = false; _st_brake = 999.0; _st_hold = 0.6; _st_align = 1.5; _st_kick = 1.0
-	if _style_lbl:
+	if false and _style_lbl:
 		_style_lbl.text = "DRIVING: " + STYLES[i].to_upper() + "   (LB / F7 to change)"
 		_style_lbl.modulate.a = 1.0
 		var tw := create_tween()

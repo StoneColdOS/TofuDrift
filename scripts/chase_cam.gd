@@ -8,10 +8,11 @@ extends Camera3D
 
 var target: Car
 var mode := 0
-const MODES := [["CHASE", 4.6, 3.3], ["FAR", 7.0, 4.2], ["BUMPER", 0.0, 0.0]]
+const MODES := [["CHASE", 5.0, 2.4], ["FAR", 7.2, 3.6], ["BUMPER", 0.0, 0.0]]
 var _started := false
 var _dir := Vector3.FORWARD
 var _shake := 0.0
+var _roll := 0.0
 
 
 ## Lift the camera until the line from it to the car clears the hillside, so on a road cut into
@@ -41,11 +42,15 @@ func _physics_process(dt: float) -> void:
 	var move := Vector3(target.vel.x, 0.0, target.vel.y)
 	var want := car_fwd
 	if move.length() > 3.0:
-		want = (car_fwd * 0.82 + move.normalized() * 0.18).normalized()   # mostly the nose: grip turns look planted
+		# arcade chase: in grip it follows the nose; in a drift it swings round to follow where the
+		# car is going, so you see the car hanging sideways across the screen
+		var dk := clampf(target.drift_amount * 1.3, 0.0, 1.0)
+		var w := lerpf(0.18, 0.75, dk)
+		want = (car_fwd * (1.0 - w) + move.normalized() * w).normalized()
 	# ease round to the new direction instead of snapping: drifts swing in smoothly
 	if not _started:
 		_dir = want
-	_dir = _dir.slerp(want, 1.0 - exp(-8.0 * dt)).normalized()
+	_dir = _dir.slerp(want, 1.0 - exp(-6.0 * dt)).normalized()
 	var dir := _dir
 	if MODES[mode][0] == "BUMPER":
 		# low on the nose, looking down the road: the car's own pitch and roll come through
@@ -70,9 +75,12 @@ func _physics_process(dt: float) -> void:
 	global_position = global_position.lerp(desired, 1.0 - exp(-10.0 * dt))
 	# the lerp can lag into a bank on a fast bend: never let the lens itself go into the ground
 	global_position.y = maxf(global_position.y, Terrain.height(global_position.x, global_position.z) + 1.0)
-	look_at(target.global_position + Vector3.UP * 0.6 + dir * 3.0, Vector3.UP)
+	look_at(target.global_position + Vector3.UP * 0.7 + dir * 4.0, Vector3.UP)
+	# lean the horizon a touch into the turn: sells speed and weight
+	_roll = lerpf(_roll, clampf(target.yaw_rate * 0.045, -0.07, 0.07), 1.0 - exp(-4.0 * dt))
+	rotate_object_local(Vector3.FORWARD, _roll)
 	if _shake > 0.001:
 		global_position += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * _shake
 		_shake = move_toward(_shake, 0.0, dt * 0.9)
 	var speed01 := clampf(absf(target.speed) / target.max_speed, 0.0, 1.0)
-	fov = lerpf(fov, 66.0 + speed01 * 14.0, 1.0 - exp(-3.0 * dt))
+	fov = lerpf(fov, 64.0 + speed01 * 18.0 + target.drift_amount * 4.0, 1.0 - exp(-3.0 * dt))

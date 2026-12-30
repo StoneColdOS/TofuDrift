@@ -893,6 +893,10 @@ func _hud() -> void:
 	_hud_layer = layer
 	_hud_time = _label(layer, Vector2(8, 6), 12, Color(0.86, 0.82, 0.7))
 	_hud_speed = _label(layer, Vector2(8, 22), 10, Color(0.68, 0.72, 0.66))
+	_hud_speed.visible = false   # the arcade gauge shows speed now
+	var sp := Speedo.new()
+	sp.car = car
+	layer.add_child(sp)
 	_hud_hint = _label(layer, Vector2(8, 236), 9, Color(0.72, 0.72, 0.68))
 	_codec = Codec.new()
 	layer.add_child(_codec)
@@ -961,7 +965,7 @@ func _hud() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--food="):   # demo captures: start already carrying this order
 			_delivery.start_carrying(a.substr(7))
-	_hud_hint.text = "LS steer (turn, then stamp RT to drift)  RT gas  LT brake  A handbrake  D-pad◀ job board  RS drift angle  Y reset  X car  B camera  hold RB radio  L3 perf\nkeys: arrows/WASD (turn, then stamp W to drift)  SPACE handbrake  P job board  Z/X drift angle  R reset  C car  V camera  TAB showroom  hold SHIFT radio  F3 perf"
+	_hud_hint.text = "DRIFT: steer, then tap LT / stamp RT / pull A   RS more angle   RT gas  LT brake  D-pad◀ job board  Y reset  X car  B camera  hold RB radio  L3 perf\nkeys: steer, then tap S / stamp W / SPACE to drift  P job board  Z/X drift angle  R reset  C car  V camera  TAB showroom  hold SHIFT radio  F3 perf"
 
 
 func _label(parent: Node, pos: Vector2, size: int, col: Color) -> Label:
