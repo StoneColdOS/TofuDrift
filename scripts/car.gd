@@ -58,7 +58,7 @@ var _steer_s := 0.0                    # smoothed steering (the wheel turns, it 
 var _thr_last := 0.0
 var handbrake := 0.0                   # 0..1: rear wheels locked
 ## --- the tyre model (real_physics): two axles, weight transfer, slip-angle tyres, rear drive
-var real_physics := true               # F6 (keyboard) swaps back to the old arcade model
+var real_physics := false              # F6 (keyboard) swaps back to the old arcade model
 @export var power := 125.0             # engine power, as acceleration x speed (sets the top end)
 @export var mu := 1.06                 # tyre grip on tarmac (Grip)
 @export var slide_hold := 0.8         # how much grip a tyre keeps once it's fully sliding (Drift grip)
@@ -68,6 +68,15 @@ var real_physics := true               # F6 (keyboard) swaps back to the old arc
 @export var stick_angle := 0.75         # right stick: full tilt = this slide angle, rad (~43 deg) (Drift angle)
 @export var stick_pull := 7.0           # how quickly the car swings to the right-stick angle (Angle pull)
 var _beta_prev := 0.0
+## --- driving styles (LB / F7 cycles). All but "Real tyres" sit on the classic arcade model.
+const STYLES := ["Classic", "Initial D", "Underground", "Easy Delivery", "Real tyres"]
+var style := 0
+var _st_stab := true          # stamp the gas mid-turn to kick into a drift
+var _st_brake := 14.0         # brake-tap entry above this speed (m/s); 999 = off
+var _st_hold := 1.0           # how long a drift lasts once you're in it (higher = holds longer)
+var _st_align := 1.0          # how hard a slide lines itself back up
+var _st_kick := 1.8           # yaw kick on entry
+var _style_lbl: Label
 # arcade drift: once a drift starts, the left stick picks the direction and the curve,
 # the right stick picks the angle. Nothing in the tyres can flip it the other way.
 var drifting := false
@@ -131,6 +140,8 @@ var _front: Array[Node3D] = []
 
 
 func _ready() -> void:
+	if not ai:
+		_make_style_label.call_deferred()
 	_build_visual()
 	audio = CarAudio.new()
 	audio.car = self
@@ -366,8 +377,13 @@ func _physics_process(dt: float) -> void:
 		_steer_s = move_toward(_steer_s, shaped, rate * dt)
 		steer = _steer_s
 
-	if Input.is_action_just_pressed("toggle_physics"):
-		real_physics = not real_physics
+	if Input.is_action_just_pressed("toggle_physics") or (Input.is_action_just_pressed("drift_style") and not ai):
+		set_style((style + 1) % STYLES.size())
+	if not ai and absf(drift) > 0.0:
+		# right stick = HOW MUCH angle only; the side comes from the left stick (or the slide you're in),
+		# so pushing it "the wrong way" can never throw the car the wrong way
+		var side := signf(steer) if absf(steer) > 0.12 else (signf(slide_angle) if absf(slide_angle) > 0.06 else 0.0)
+		drift = absf(drift) * side
 	if real_physics:
 		_tyre_physics(dt, throttle, brake, steer, drift, hb)
 		return
@@ -383,17 +399,20 @@ func _physics_process(dt: float) -> void:
 	if auto_drift and not ai:
 		# Pedal drifting: turning, then stamp on the gas, and the tail steps out and the car
 		# fires off the way the nose points. Keep your foot in to hold the slide, lift to grip up.
-		if stab and absf(steer) > 0.35 and f > 7.0 and not airborne:
+		if _st_stab and stab and absf(steer) > 0.35 and f > 7.0 and not airborne:
 			_auto = clampf(0.55 + absf(steer) * 0.45, 0.0, 1.0)
 			_punch = 1.0
 			_power_slide = true
-			yaw_rate += signf(steer) * 1.8                      # the rear kicks round
-		elif brake > 0.5 and absf(steer) > 0.35 and f > 14.0:
-			_auto = 0.85                                        # brake-tap entry still works
-		elif throttle > 0.5 and absf(steer) > 0.2:
-			_auto = move_toward(_auto, 0.0, dt * 0.35)          # on the gas and steering: the slide holds
+			yaw_rate += signf(steer) * _st_kick                 # the rear kicks round
+		elif brake > 0.3 and absf(steer) > 0.35 and f > _st_brake:
+			if _auto < 0.5:
+				yaw_rate += signf(steer) * _st_kick * 0.6        # brake tap: the nose tucks in, the tail steps out
+			_auto = 0.9
+			_power_slide = true
+		elif (throttle > 0.4 or style == 1) and absf(steer) > 0.2:
+			_auto = move_toward(_auto, 0.0, dt * 0.35 / _st_hold)   # steering into it: the slide holds
 		else:
-			_auto = move_toward(_auto, 0.0, dt * (2.5 if throttle < 0.2 else 1.2))   # lift and it grips back up
+			_auto = move_toward(_auto, 0.0, dt * (2.5 if throttle < 0.2 else 1.2) / sqrt(_st_hold))   # straighten up and it grips
 		# the slide follows your steering: keep turning to hold it, counter-steer to catch it
 		if _auto < 0.1:
 			_power_slide = false
@@ -466,7 +485,7 @@ func _physics_process(dt: float) -> void:
 	# it does - this is what makes the catch feel smooth instead of snapping straight
 	align_yaw = 0.0
 	if not flying and absf(f) > 3.0:
-		align_yaw = -slide_angle * (1.0 - 0.9 * hb) * (2.4 * (1.0 - 0.75 * drift_amount) * (1.0 - absf(steer) * 0.5) + 4.0 * smoothstep(0.45, 0.75, absf(slide_angle)))
+		align_yaw = -slide_angle * _st_align * (1.0 - 0.9 * hb) * (2.4 * (1.0 - 0.75 * drift_amount) * (1.0 - absf(steer) * 0.5) + 4.0 * smoothstep(0.45, 0.75, absf(slide_angle)))
 		target_yaw += align_yaw
 	if flying:
 		target_yaw *= 0.3   # a little air control
@@ -490,7 +509,49 @@ func _physics_process(dt: float) -> void:
 	if heat >= 1.0:
 		heat = 0.35
 		heat_maxed.emit()
+	rear_slip = 0.0 if flying else absf(l) * 1.3 + hb * absf(f) * 0.5 + _punch * throttle * 6.0
+	front_slip = 0.0 if flying else absf(l) * 0.3
 	_animate(dt, steer, f, l)
+
+
+func set_style(i: int) -> void:
+	style = i
+	real_physics = i == 4
+	# defaults = classic (v0.52)
+	grip = 47.0; drift_grip = 8.0; drift_rate = 1.9; steer_rate = 1.0
+	_st_stab = true; _st_brake = 14.0; _st_hold = 1.0; _st_align = 1.0; _st_kick = 1.8
+	match i:
+		1:   # Initial D: tap the brake mid-turn, the car locks into a held line, gas carries it
+			drift_grip = 3.5; drift_rate = 1.7; _st_stab = false; _st_brake = 11.0
+			_st_hold = 2.6; _st_align = 0.4; _st_kick = 1.9
+		2:   # Underground: sharp turn-in, quick snappy drifts off the brake or the gas
+			steer_rate = 1.3; grip = 52.0; drift_grip = 10.0; drift_rate = 2.3
+			_st_brake = 9.0; _st_hold = 0.8; _st_align = 1.3; _st_kick = 2.3
+		3:   # Easy Delivery: planted and chill, only the handbrake really slides it
+			grip = 60.0; drift_grip = 14.0; drift_rate = 1.4; steer_rate = 1.1
+			_st_stab = false; _st_brake = 999.0; _st_hold = 0.6; _st_align = 1.5; _st_kick = 1.0
+	if _style_lbl:
+		_style_lbl.text = "DRIVING: " + STYLES[i].to_upper() + "   (LB / F7 to change)"
+		_style_lbl.modulate.a = 1.0
+		var tw := create_tween()
+		tw.tween_interval(1.6)
+		tw.tween_property(_style_lbl, "modulate:a", 0.0, 0.6)
+
+
+func _make_style_label() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 20
+	add_child(cl)
+	_style_lbl = Label.new()
+	_style_lbl.add_theme_font_size_override("font_size", 22)
+	_style_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.55))
+	_style_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_style_lbl.add_theme_constant_override("outline_size", 6)
+	_style_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_lbl.anchor_left = 0.0; _style_lbl.anchor_right = 1.0
+	_style_lbl.anchor_top = 0.72; _style_lbl.anchor_bottom = 0.72
+	_style_lbl.modulate.a = 0.0
+	cl.add_child(_style_lbl)
 
 
 ## Height: stick to the ground unless it drops away faster than gravity can follow (a crest at

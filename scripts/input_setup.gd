@@ -70,7 +70,8 @@ func _ready() -> void:
 	_keys("toggle_physics", [KEY_F6])
 	_keys("dbg_retro", [KEY_5])
 	_keys("dbg_rain", [KEY_6])
-	_button("dbg_rain", JOY_BUTTON_LEFT_SHOULDER)
+	_keys("drift_style", [KEY_F7])
+	_button("drift_style", JOY_BUTTON_LEFT_SHOULDER)   # LB cycles the driving style
 	_button("radio_hold", JOY_BUTTON_RIGHT_SHOULDER)   # hold for the dash radio
 	_keys("radio_hold", [KEY_SHIFT])
 	for a in OS.get_cmdline_user_args():
